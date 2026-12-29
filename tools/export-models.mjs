@@ -1,0 +1,118 @@
+import * as T from 'three';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {mkdir,writeFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {models} from '../src/view.js';
+import {poseSoldier} from '../src/soldier.js';
+import {poseMonster} from '../src/monsters.js';
+import {drawGun} from '../src/arms.js';
+import {poseVehicle} from '../src/vehicles.js';
+import {matrix} from '../src/geometry.js';
+import {foes,order,weapons} from '../src/catalog.js';
+import {TAU} from '../src/field.js';
+
+globalThis.FileReader=class{
+  async readAsArrayBuffer(blob){
+    this.result=await blob.arrayBuffer();this.onloadend?.();
+  }
+};
+const dir='delivery/models',libs=models();
+await mkdir(dir,{recursive:true});
+const exporter=new GLTFExporter(),loader=new GLTFLoader();
+const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.78,metalness:.055,side:T.DoubleSide});
+const partNames=new Map(),processed=new Map();
+for(let k of ['hero','soldier','tank','plane'])for(let [name,g] of Object.entries(libs[k]))partNames.set(g,name);
+for(let k of ['foes','guns'])for(let set of Object.values(libs[k]))for(let [name,g] of Object.entries(set))partNames.set(g,name);
+function clean(geometry){
+  if(processed.has(geometry))return processed.get(geometry);
+  const geo=geometry.clone(),c=geo.attributes.color,n=geo.attributes.normal;
+  const v=new T.Vector3();
+  for(let i=0;i<c.count;i++){
+    v.fromBufferAttribute(c,i).clampScalar(0,1);
+    c.setXYZ(i,v.x,v.y,v.z);
+    v.fromBufferAttribute(n,i);
+    if(v.lengthSq()<1e-6)n.setXYZ(i,0,1,0);
+  }
+  processed.set(geometry,geo);return geo;
+}
+// Sample the same rigid-part poses as in the game. No per-frame mesh duplicates.
+function sample(id,anim,u){
+  let parts=[];
+  const put=(geometry,transform)=>parts.push({geometry,transform});
+  const walking=anim==='Move',attacking=anim==='Attack',jump=anim==='Jump';
+  const t=TAU*u,amp=Math.sin(Math.PI*u)**2,phase=walking?t:0,attack=Math.max(0,Math.sin(t))**2;
+  const h=jump?1.82*amp:0;
+  const p={kind:id,id:1,motion:walking?1:0,a:0,dir:0,walk:phase,h,form:'rifle',recoil:attacking?.12*amp:0};
+  if(id==='hero'||id==='soldier'){
+    const m=matrix(0,h,0);
+    poseSoldier(put,libs,p,t*.46,m,id==='hero');
+  }else if(weapons[id]){
+    const fire=anim==='Fire';
+    drawGun(put,libs.guns[id],matrix(0,.005*Math.sin(t),fire?-.104*amp:0,0,fire?-.061*amp:0),fire?.61*amp:.144+.108*Math.sin(t));
+  }else if(foes[id]){
+    p.wind=attacking?attack:0;p.maxWind=1;p.recoil=attacking?.245*Math.max(0,-Math.sin(t))**2:0;
+    poseMonster(put,libs,p,t,matrix(0,foes[id].fly||0,0));
+  }else{
+    p.turret=anim==='Aim'?.887*Math.sin(t):0;
+    poseVehicle(put,libs,p,t,matrix());
+  }
+  return parts;
+}
+async function make(id,clips){
+  const root=new T.Group();root.name=id;
+  const meshList=sample(id,clips[0][0],0).map(({geometry,transform},j)=>{
+    const mesh=new T.Mesh(clean(geometry),material);
+    mesh.name=id+'_'+(partNames.get(geometry)||'part')+'_'+j;
+    transform.decompose(mesh.position,mesh.quaternion,mesh.scale);
+    root.add(mesh);return mesh;
+  });
+  const animations=[];
+  for(let [name,duration] of clips){
+    const frames=Math.ceil(duration*30),samples=[];
+    for(let j=0;j<=frames;j++)samples.push(sample(id,name,j===frames?0:j/frames));
+    const time=samples.map((s,j)=>duration*j/frames);
+    const tracks=[];
+    for(let index=0;index<meshList.length;index++){
+      const mesh=meshList[index];
+      let pos=[],rot=[],sc=[],last=null;
+      for(let sample of samples){
+        const v=new T.Vector3(),q=new T.Quaternion(),s=new T.Vector3();
+        sample[index].transform.decompose(v,q,s);
+        if(last&&q.dot(last)<0)q.set(-q.x,-q.y,-q.z,-q.w);
+        pos.push(...v.toArray());rot.push(...q.toArray());sc.push(...s.toArray());last=q;
+      }
+      for(const [attr,arr,n] of [['position',pos,3],['quaternion',rot,4],['scale',sc,3]]){
+        assert.ok(arr.every(Number.isFinite));
+        const initial=mesh[attr].toArray();
+        if(!arr.some((v,j)=>Math.abs(v-initial[j%n])>.00001))continue;
+        const Track=attr==='quaternion'?T.QuaternionKeyframeTrack:T.VectorKeyframeTrack;
+        tracks.push(new Track(mesh.name+'.'+attr,time,arr).optimize());
+      }
+    }
+    if(tracks.length)animations.push(new T.AnimationClip(name,duration,tracks));
+  }
+  const buffer=await exporter.parseAsync(root,{binary:true,animations,trs:true,onlyVisible:true});
+  assert.equal(new DataView(buffer).getUint32(0,true),0x46546c67);
+  const check=await loader.parseAsync(buffer,'');
+  assert.equal(check.animations.length,animations.length);assert.ok(animations.length>=1);
+  let bounds=new T.Box3().setFromObject(check.scene);
+  assert.ok(!bounds.isEmpty()&&Number.isFinite(bounds.max.x));
+  let mixer=new T.AnimationMixer(check.scene);
+  for(let clip of check.animations){
+    mixer.clipAction(clip).play();mixer.update(clip.duration*.42);
+    let b=new T.Box3().setFromObject(check.scene);
+    assert.ok(!b.isEmpty()&&Number.isFinite(b.max.y));mixer.stopAllAction();
+  }
+  await writeFile(dir+'/'+id+'.glb',Buffer.from(buffer));
+  return id+' — '+(weapons[id]?.name||foes[id]?.name||{hero:'Стрелок',soldier:'Союзник',tank:'Танк',plane:'Истребитель'}[id])+' · '+animations.map(c=>c.name).join(', ');
+}
+const output=[];
+for(let id of ['hero','soldier'])output.push(await make(id,[['Idle',2.5],['Move',.76],['Attack',.47],['Jump',.81]]));
+for(let id of Object.keys(foes))output.push(await make(id,[['Idle',2.52],['Move',foes[id].fly?2:1.1],['Attack',1.36]]));
+for(let id of order)output.push(await make(id,[['Idle',2],['Fire',.388]]));
+output.push(await make('tank',[['Aim',4],['Attack',.561]]));
+output.push(await make('plane',[['Flight',4]]));
+await writeFile(dir+'/README.txt','ЭТО КОНЕЦ?\n\nФормат GLB 2.0. Ось Y направлена вверх. Единица длины — метр. Анимация на узлах модели.\n'+
+'В игре используются те же формы и позы, рассчитанные в реальном времени. Время и движение в файлах подготовлены для просмотра по циклу.\n\n'+output.join('\n')+'\n');
+console.log('Validated GLB assets:',output.length);

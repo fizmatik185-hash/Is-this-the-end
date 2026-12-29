@@ -1,0 +1,112 @@
+import {Shape,lit,child,matrix} from './geometry.js';
+import {drawGun} from './arms.js';
+import {delta} from './field.js';
+const sides=[-1,1];
+const belt=0x583925,leather=0x2b2722,boots=0x242329,brass=0xc18640,red=0xd62219;
+export function buildSoldier(hero) {
+  const tunic=hero?0x999344:0x65775d,pants=hero?0x776434:0x565840,helm=hero?0x596335:0x5c6650;
+  const s=new Shape(32),thigh=new Shape(),shin=new Shape(),scarf=new Shape();
+  // Local waist, padded uniform, rolled hem, straps.
+  s.lathe(tunic,[[-.2,0],[-.18,.324,.207],[-.03,.275,.171],[.275,.37,.226,.018],[.46,.342,.205,.047],[.55,.21,.17,.049],[.55,0]],10);
+  s.lathe(belt,[[-.03,.315,.206],[.062,.318,.206]],10);
+  s.box(brass,0,.016,.205,.121,.084,.022);
+  s.star(0xffda70,0,.016,.22,.032);
+  s.box(0x4b4128,0,.27,.23,.026,.37,.019,0,.096);
+  for(let i=0;i<3;i++)s.oval(brass,0,.15+.092*i,.248,.018,.018,.012,0,0,0,0);
+  for(let v of sides){
+    s.box(belt,v*.22,.326,.186,.076,.53,.041,v*.22,.058,-v*.094);
+    s.box(brass,v*.22,.4,.212,.085,.072,.025);
+    s.box(belt,v*.22,.4,.226,.055,.04,.013);
+    for(let k=0;k<2;k++){
+      let x=.148+k*.12,z=.192-k*.072;
+      s.box(0x593b21,v*x,.023,z,.123,.173,.098,.41*v);
+      s.box(0x885532,v*x,.061,z+.022,.135,.086,.108,.41*v,.09);
+      s.oval(brass,v*(x+.029),.042,z+.075,.014,.015,.011,0,0,0,0);
+    }
+    s.oval(tunic,v*.336,.366,.073,.156,.187,.158,0,0,0,hero?1:0);
+    const l=[v*.36,.12,v===1?.32:.136];
+    s.rod(tunic,[v*.342,.383,.03],l,.15,.129);
+    const end=v===1?[-.137,.289,.86]:[-.24,.295,.42];
+    s.rod(tunic,l,end,.128,.092);
+    s.oval(0xa78151,...end,.095,.1,.118,0,0,0,0);
+    s.box(0x695b32,v*.32,.503,.046,.114,.044,.213,0,0,-v*.225);
+    s.box(red,v*.32,.516,.108,.107,.039,.057,0,0,-v*.225);
+  }
+  // Backpack, side buckles and round rolled greatcoat.
+  s.box(0x625136,0,.23,-.229,.485,.442,.237);
+  s.box(0x826f43,0,.284,-.318,.485,.25,.093,0,.064);
+  s.box(0x554125,0,.394,-.22,.498,.086,.201);
+  s.rod(hero?0xc69445:0x94865c,[-.335,.465,-.212],[.335,.465,-.212],.113,.113,10);
+  for(const v of sides){
+    s.rod(belt,[v*.15,.465,-.212],[v*.195,.465,-.212],.12,.12,10);
+    s.rod(0x84602a,[v*.33,.465,-.212],[v*.342,.465,-.212],.078,.081);
+    s.box(belt,v*.167,.236,-.365,.048,.398,.022);
+    s.box(brass,v*.167,.191,-.383,.065,.086,.015);
+  }
+  // Cowl and gas mask.
+  s.rod(hero?0x9c1115:0x4d5136,[0,.49,.04],[0,.639,.056],.256,.214,10);
+  s.oval(hero?red:0x5b6446,0,.58,.031,.293,.094,.282,0,.075,.076);
+  s.oval(hero?0x393331:0xba8353,0,.766,.091,.23,.258,.225,0,0,0,hero?1:0);
+  if(hero){
+    s.oval(0x302e30,0,.722,.253,.194,.18,.126);
+    for(const v of sides){
+      let a=[v*.092,.801,.267],b=[v*.114,.816,.361];
+      s.rod(0x201b15,a,b,.095,.1,9);
+      s.rod(brass,b,[v*.117,.817,.376],.094,.094,9);
+      s.rod(lit(0xffad19,1.55),[v*.116,.817,.376],[v*.12,.818,.392],.073,.074,9);
+      s.oval(0xfff6c3,v*.109,.853,.392,.013,.024,.012,0,0,.3,0);
+    }
+    s.rod(leather,[0,.733,.28],[0,.655,.492],.076,.102,10);
+    s.rod(0x777169,[0,.667,.467],[0,.657,.486],.112,.112,10);
+    s.rod(boots,[0,.661,.492],[0,.653,.514],.091,.094,10);
+    s.rod(0x544941,[0,.653,.514],[0,.652,.519],.056,.055,10);
+  }else{
+    s.box(0x513426,0,.755,.269,.205,.05,.038);
+    s.oval(0xd09265,0,.71,.29,.05,.052,.043,0,0,0,0);
+    s.box(belt,0,.645,.271,.115,.027,.034);
+  }
+  // Steel helmet.
+  s.lathe(helm,[[.828,0],[.832,.283,.303,.076],[.905,.261,.27,.073],[1.037,.211,.214,.067],[1.106,.112,.114,.067],[1.12,0]],hero?14:10);
+  s.lathe(0x383c29,[[.809,.283,.306,.081],[.842,.293,.31,.083],[.854,.265,.283,.079]],12);
+  s.star(0xf32916,0,.93,.35,.087,0,-.27);
+  for(let v of sides)s.oval(0x3a3623,v*.255,.9,.073,.018,.019,.019,0,0,0,0);
+  thigh.rod(pants,[0,0,0],[0,-.432,.02],.151,.14,8);
+  thigh.oval(pants,0,-.27,.019,.165,.226,.193,0,0,0,0);
+  thigh.rod(0x5f512e,[0,-.38,.017],[0,-.456,.027],.141,.119,7);
+  shin.rod(boots,[0,0,0],[0,-.406,-.014],.124,.091);
+  shin.rod(0x42362a,[0,-.058,0],[0,-.125,0],.14,.13);
+  shin.box(leather,0,-.382,.062,.22,.143,.34,0,.066);
+  shin.box(0x171619,0,-.455,.059,.235,.055,.368);
+  shin.oval(boots,0,-.368,.162,.119,.074,.111,0,0,0,0);
+  scarf.face([-.119,.018,0],[.09,.045,0],[.078,.02,-.294],[-.059,-.028,-.271],0xff2c17,true);
+  scarf.tri([-.119,.018,0],[-.059,-.028,-.271],[-.154,.043,-.32],red,true);
+  return {body:s.build(.29),thigh:thigh.build(.18),shin:shin.build(.23),scarf:scarf.build()};
+}
+export function poseSoldier(put,libs,a,t,root,hero=false,fallen=false){
+  let m=hero?libs.hero:libs.soldier;
+  const jump=a.h>.04,stance=fallen?0:a.motion||0,phase=a.walk||0;
+  let stride=Math.sin(phase)*stance,rec=(a.recoil||0)*7;
+  let dy=fallen?0:.03*Math.abs(Math.sin(phase))*stance+Math.sin(4*t+a.id)*.006;
+  const waist=child(root,0,.951+dy,0);
+  const upper=child(waist,0,0,0,.044*stride,.061+.039*stance-rec*.055+(a.pitch||0)*.76,-.03*stride);
+  put(m.body,upper);
+  let twist=fallen?0:delta(a.a,a.dir??a.a);
+  let sign=1;
+  if(Math.abs(twist)>Math.PI/2){twist-=Math.PI*Math.sign(twist);sign=-1}
+  for(let v of sides){
+    const step=sign*v*stride;
+    const leg=child(waist,0,-.039,0,twist);
+    const hip=child(leg,v*.157,0,0,0,fallen?v*.13:jump?-.58+v*.52:-.17+step*.66,v*.087);
+    const knee=child(hip,0,-.43,.02,0,fallen?.07:jump?.86:.19+Math.max(0,Math.cos(phase)*v)*stance*1.05,-v*.065);
+    put(m.thigh,hip);put(m.shin,knee);
+  }
+  const gun=child(upper,-.225,.363,.402-rec*.06,0,-.039-rec*.065+(a.pitch||0)*.24,.02,hero?1:.94);
+  drawGun(put,libs.guns[hero?a.form:'ally'],gun,rec*(a.form==='bite'?.41:.16)+.07*Math.sin(t*4));
+  if(hero){
+    let r=child(upper,.118,.578,-.165,.88,.16,.21);
+    for(let j=0;j<4;j++){
+      r=child(r,0,0,j?-.265:0,Math.sin(t*4-j*.85)*.26-.092,Math.cos(t*6-j)*.28-.102,.15*Math.sin(t*4+j),j===3?.8:1);
+      put(m.scarf,r);
+    }
+  }
+}
