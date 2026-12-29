@@ -40,13 +40,19 @@ function joinCells(chunks,material,cheap){
   g.setAttribute('color',normalColor);g.computeVertexNormals();g.computeBoundingSphere();
   // Normals are signed unit vectors. Lights are fixed for the whole map.
   const normals=g.attributes.normal.array;
-  const rawRgb=g.attributes.color;
   const low=lowColor(g);
   const packed=new Int8Array(normals.length);
   for(let i=0;i<normals.length;i++)packed[i]=Math.round(normals[i]*127);
   g.setAttribute('normal',new T.BufferAttribute(packed,3,true));
   const index=new T.BufferAttribute(total/3>65535?new Uint32Array(total/3):new Uint16Array(total/3),1);
   index.setUsage(T.DynamicDrawUsage);g.setIndex(index);g.setDrawRange(0,0);
+  // A shadow pass can mark g as already uploaded for the next frame. Keep each
+  // color layout fixed so its first draw will always bind the right vertex array.
+  // Both layouts share their position and index buffers, even after a quality switch.
+  const baked=new T.BufferGeometry();
+  baked.setAttribute('position',g.attributes.position);
+  baked.setAttribute('color',low);
+  baked.setIndex(index);baked.boundingSphere=g.boundingSphere;
   const mesh=new T.Mesh(g,material);
   mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;
   const bounds=g.boundingSphere.clone();bounds.radius+=2;
@@ -55,7 +61,7 @@ function joinCells(chunks,material,cheap){
     const target=eco?cheap:material;
     if(mesh.material!==target){
       mesh.material=target;
-      g.setAttribute('color',eco?low:rawRgb);
+      mesh.geometry=eco?baked:g;
     }
     let count=0;
     const arr=index.array;
@@ -73,7 +79,7 @@ function joinCells(chunks,material,cheap){
     }
     mesh.visible=count!==0;
     if(count){
-      g.setDrawRange(0,count);
+      mesh.geometry.setDrawRange(0,count);
       index.clearUpdateRanges();index.addUpdateRange(0,count);index.needsUpdate=true;
     }
   }};

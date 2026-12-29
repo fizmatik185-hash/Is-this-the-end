@@ -116,6 +116,30 @@ async function layouts(){
   }
   console.log('12 phone, tablet and desktop layouts checked');await p.close();
 }
+async function checkQualityChanges(){
+  const p=await page(844,390);
+  await p.goto(debugURL);
+  await p.evaluate(()=>{qa.settings.quality='normal';qa.settings.mute=true});
+  await tap(p,'start');await p.waitForFunction(()=>qa.battle!==null);
+  const results=await p.evaluate(()=>{
+    qa.pause();
+    const v=qa.view,gl=v.renderer.getContext(),results=[];
+    const part=v.terrain.groups3D.parts.find(o=>o.mesh.visible&&o.mesh.geometry.drawRange.count>1000);
+    const mesh=part.mesh;
+    mesh.onAfterRender=()=>{
+      const program=v.renderer.properties.get(mesh.material).currentProgram.program;
+      const loc=gl.getAttribLocation(program,'color');
+      results.push([v.level,loc>=0&&gl.getVertexAttrib(loc,gl.VERTEX_ATTRIB_ARRAY_ENABLED)]);
+    };
+    for(const q of ['normal','eco','high','eco','normal']){
+      qa.settings.quality=q;v.resetQuality();qa.refresh();
+    }
+    return results;
+  });
+  assert.deepEqual(results,['normal','eco','high','eco','normal'].map(q=>[q,true]));
+  console.log('Terrain colors preserved through quality changes');
+  await p.close();
+}
 async function release(url,offline=false){
   const p=await page(740,360);
   if(url)await p.goto(url);
@@ -140,6 +164,6 @@ async function release(url,offline=false){
   await p.close();
 }
 try{
-  await exercise();await layouts();await release(baseURL,true);await release(null);
+  await exercise();await layouts();await checkQualityChanges();await release(baseURL,true);await release(null);
   assert.deepEqual(errors,[]);console.log('Browser checks passed');
 }finally{server.close();prod.close();await browser.close()}
