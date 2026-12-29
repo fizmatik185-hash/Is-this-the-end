@@ -13,6 +13,12 @@ import {foes,order,weapons} from '../src/catalog.js';
 import {TAU} from '../src/field.js';
 import {modules} from '../src/grafts.js';
 import {recipes} from '../src/reactions.js';
+import {skins,partners} from '../src/career.js';
+
+const uniforms=Object.fromEntries([
+  ...Object.entries(skins).filter(([id])=>id!=='field').map(([skin,m])=>['kit-'+skin,{skin,name:m.name}]),
+  ...Object.entries(partners).map(([role,a])=>['squad-'+role,{role,name:a.name+' · '+a.job}])
+]);
 
 globalThis.FileReader=class{
   async readAsArrayBuffer(blob){
@@ -67,9 +73,10 @@ function sample(id,anim,u){
   const t=TAU*u,amp=Math.sin(Math.PI*u)**2,phase=walking?t:0,attack=Math.max(0,Math.sin(t))**2;
   const h=jump?1.82*amp:0;
   const p={kind:id,id:1,motion:walking?1:0,a:0,dir:0,walk:phase,h,form:'rifle',recoil:attacking?.12*amp:0};
-  if(id==='hero'||id==='soldier'){
+  if(id==='hero'||id==='soldier'||uniforms[id]){
+    Object.assign(p,uniforms[id]);
     const m=matrix(0,h,0);
-    poseSoldier(put,libs,p,t*.46,m,id==='hero');
+    poseSoldier(put,libs,p,t*.46,m,id==='hero'||!!p.skin);
   }else if(weapons[id]||hybrids[id]){
     const fire=anim==='Fire',hybrid=hybrids[id];
     drawGun(put,libs.guns[hybrid?.base||id],matrix(0,.005*Math.sin(t),fire?-.104*amp:0,0,fire?-.061*amp:0),fire?.61*amp:.144+.108*Math.sin(t),t*(fire?3:6)/11.5,hybrid?.modules);
@@ -129,10 +136,10 @@ async function make(id,clips){
     assert.ok(!b.isEmpty()&&Number.isFinite(b.max.y));mixer.stopAllAction();
   }
   await writeFile(dir+'/'+id+'.glb',Buffer.from(buffer));
-  return id+' — '+(weapons[id]?.name||foes[id]?.name||hybrids[id]?.name||{hero:'Стрелок',soldier:'Союзник',tank:'Танк',plane:'Истребитель'}[id])+' · '+animations.map(c=>c.name).join(', ');
+  return id+' — '+(uniforms[id]?.name||weapons[id]?.name||foes[id]?.name||hybrids[id]?.name||{hero:'Стрелок',soldier:'Союзник',tank:'Танк',plane:'Истребитель'}[id])+' · '+animations.map(c=>c.name).join(', ');
 }
 const output=[];
-for(let id of ['hero','soldier'])output.push(await make(id,[['Idle',2.5],['Move',.76],['Attack',.47],['Jump',.81]]));
+for(let id of ['hero','soldier',...Object.keys(uniforms)])output.push(await make(id,[['Idle',2.5],['Move',.76],['Attack',.47],['Jump',.81]]));
 for(let id of Object.keys(foes))output.push(await make(id,[['Idle',2.52],['Move',foes[id].fly?2:1.1],['Attack',1.36]]));
 for(let id of order)output.push(await make(id,[['Idle',2],['Fire',.388]]));
 output.push(await make('tank',[['Aim',4],['Attack',.561]]));

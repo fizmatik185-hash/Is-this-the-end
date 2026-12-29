@@ -1,12 +1,20 @@
 import {TAU,bound,dist2,sq,angle,aimTo,delta,clearSpot,resolve,guide,ditch,LIMIT,sight,coverDistance,elevation,chase} from './field.js';
 import {weapons,foes,boosts,calculate,pickOffers,autoIndex} from './catalog.js';
 import {install,firePrimary,fireGrafts,hybridName,flyingSaw,dragTarget,chill} from './fusion.js';
+import {station,underFire,sortieTick,defend,assaultSpawn} from './sorties.js';
+import {steer,cannon} from './armor.js';
+import {arkTick,launch} from './ark.js';
 import {rangeTick} from './range.js';
 import {has,feed,hatch,rupture,recipes} from './reactions.js';
 import {symbiont,absorb,brood,echo,survive} from './symbiote.js';
 
 import {REAR,pressure,isChief,recordFor,frontState} from './front.js';
 import {garrison,restoreStation,progress,command,intercept,checkStrikes,regroup} from './campaign.js';
+
+import {profile,beginTour,account,rareCard,anomalies} from './career.js';
+import {prepareSquad,tickPartner,tickUnit,downed,squadPower,issue} from './squad.js';
+import {drawWave,shapeSpawn,brand,onKill,landJob,operations} from './operations.js';
+import {slowed,mutationKill,jumpHole,landBrood,holdTime,mutate} from './mutations.js';
 
 export const STEP=1/60;
 const L=LIMIT;
@@ -22,7 +30,8 @@ function spawnAlly(s,kind,x,z){
 }
 const gearPlaces=[[-2.7,.55],[9.5,-2.6],[-4.6,-12],[-17,7.7],[16.5,12],[-6,21.1],[13,-17],[26,2.9]];
 export class Battle {
-  constructor(saved=null,seed=Date.now()>>>0){
+  constructor(saved=null,seed=Date.now()>>>0,career=null){
+    this.career=career??profile();
     this.fx=[];
     this.s=saved||{
       seed,front:frontState(),time:0,serial:1,phase:'fight',wave:1,waveTime:0,rest:0,total:0,spawned:0,spawnCD:0,
@@ -35,6 +44,7 @@ export class Battle {
     };
     this.rng=()=>((this.s.seed=Math.imul(1664525,this.s.seed)+1013904223>>>0)/4294967296);
     this.s.player.organs??=symbiont();
+    beginTour(this.s,this.career,!!saved);
     this.stats=install(this.s);
     if(saved)restoreStation(this.s,spawnAlly);
     if(!saved) {
@@ -43,7 +53,11 @@ export class Battle {
       for (let [x,z] of [[5,2.6],[-9,-9],[0,12.7],[-17,12],[22,-7]])this.drop('aid',x,z,32,0,true);
       for(let i=0;i<4;i++)this.spawn();
     }
+    if(!this.s.ops)drawWave(this);
+    prepareSquad(this);
   }
+  ally(kind,x,z){return spawnAlly(this.s,kind,x,z)}
+  order(key){return issue(this,key)}
   event(t,detail={}){if(this.fx.length<420)this.fx.push({t,...detail})}
   notice(text,k='info'){this.event('notice',{text,k})}
   nextWave(n){
@@ -51,8 +65,10 @@ export class Battle {
     s.wave=n;s.artillery=n===1?6.4:3.8+s.wave%3;s.phase='fight';s.waveTime=0;s.rest=0;s.firstOfWave=true;s.spawnCD=.45;
     s.total=Math.round((12+n*4+Math.floor(n**1.3*.7))*(1+.32*pressure(s.player.z)));s.spawned=0;s.reinforced=false;s.rerolls=Math.max(1,s.rerolls);s.waveBoss=n%5===0;
     garrison(s,spawnAlly,true);
+    drawWave(this);
     if(n>1){
-      for(const a of s.allies)a.hp=Math.min(a.hp+a.maxHp*.28,a.maxHp);
+      defend(this,n);
+      for(const a of s.allies)if(!a.down)a.hp=Math.min(a.hp+a.maxHp*.28,a.maxHp);
       // Existing crates keep pace with the new front.
       for(const l of s.loot)if(l.kind==='gun')l.grade=Math.max(l.grade,Math.min(3,Math.floor(n/4)));
       if(n%2===0&&!s.loot.some(l=>l.kind==='gun'&&dist2(l,s.player)<202))this.dropNearby('gun',6+this.rng()*3,1,this.grade());
@@ -81,26 +97,33 @@ export class Battle {
   }
   open(grade,source,organ=null){
     const s=this.s;
+    account(this);
     s.organ=organ;s.source=source;s.offering=pickOffers(s,grade,this.rng);
+    rareCard(this,s.offering,grade,organ);
     s.player.trigger=false;s.player.focus=0;s.player.volley=null;
     this.event('pickup',{kind:'gun'});
   }
   reroll(){
     const s=this.s;
     if(!s.offering||s.rerolls<1)return false;
-    let old=s.offering.map(o=>o.key);
+    let old=s.offering.map(o=>o.key),keep=s.offering.find(o=>o.rare);
     for(let i=0;i<8;i++){
       let next=pickOffers(s,s.offering[0].grade,this.rng);
       s.offering=next;
       if(!next.every(o=>old.includes(o.key)))break;
     }
+    if(keep)s.offering[2]=keep;
     s.rerolls--;return true;
   }
   chooseAuto(){return this.choose(autoIndex(this.s),true)}
   choose(index,automatic=false){
     const s=this.s,c=s.offering?.[index],p=s.player;
     if(!c)return false;
-    if(c.form){
+    if(c.rare){
+      if(!s.tour.genes.includes(c.key))s.tour.genes.push(c.key);
+      this.notice(anomalies[c.key].name,'rare');
+      this.event('pulse',{x:p.x,z:p.z,r:4,color:anomalies[c.key].color});
+    }else if(c.form){
       if(!automatic)p.fixed=null;
       if(!s.forms.includes(c.key))s.forms.push(c.key);
       if(!automatic||!p.fixed||!s.forms.includes(p.fixed)){
@@ -120,6 +143,7 @@ export class Battle {
     }
     if(automatic&&s.organ)this.notice(s.source,'evolve');
     s.level++;s.offering=null;s.organ=null;s.firstOfWave=false;p.invul=Math.max(.69,p.invul);
+    account(this);
     this.stats=calculate(p,s.forms);this.event('evolve',{x:p.x,z:p.z,form:p.form});
     return true;
   }
@@ -158,6 +182,8 @@ export class Battle {
     else if(i===5||i===s.total-1||n>=2&&roll<.44)type='demon';
     else if(i===3||roll<.61&&i>4)type='wing';
     else if(i>2&&roll<.77)type='skitter';
+    if(type==='boss'&&station(s)&&n===s.sortie.goal)type='ark';
+    type=shapeSpawn(this,type,i,forced);
     const k=foes[type],fly=k.fly||0;
     const front=pressure(p.z),level=n-1+Math.max(0,(-p.z-19)/73),giant=isChief(type),elite=!giant&&(n>=4||front>.63)&&rand()<Math.min(.29,n*.012+Math.max(0,front)*.053);
     let size=elite?1.24:.92+rand()*.16,x,z;
@@ -180,15 +206,25 @@ export class Battle {
       hunter:!(i===3||i%5===2||i%5===4||i%7===6),fly,h:fly,cd:.4+rand()*.7,walk:rand()*6,wind:0,stun:0,burn:0,ember:0,age:0,
       a:angle(p.x-x,p.z-z),victim:0,charge:0,chargeCD:giant?4:7+rand()*5,roar:0
     };
-    resolve(e,!!fly);s.foes.push(e);s.spawned++;
+    brand(this,e,i,forced);assaultSpawn(this,e,i);resolve(e,!!fly);x=e.x;z=e.z;s.foes.push(e);s.spawned++;
     this.event('spawn',{x:e.x,z:e.z,giant});
     if(giant){this.notice(k.name,'danger');this.event('chief',{title:k.name,kind:type,x,z})}
+    if(type==='ark'){e.volley=0;if(station(s))launch(this,e,2)}
     return e;
   }
   damage(e,amount,mine=false,crit=false,chain=true){
     if(e.dead)return;
     const s=this.s,p=s.player;
+    if(e.screen)amount*=.055;
+    if(e.armor&&dist2(p,e)>36)amount*=e.marked?.035:.21;
     amount=Math.max(1,Math.round(amount*(mine&&e.exposed>0?1.75:1)*(e.corrosion>0?1.232:1)));
+    // No amount of burst damage can skip a later boarding signal. At the
+    // threshold the next shield is raised on the next enemy simulation step.
+    if(e.kind==='ark'&&e.phase<e.stage){
+      const threshold=Math.floor(e.maxHp*(e.stage-e.phase)/e.stage);
+      amount=Math.min(amount,Math.max(0,e.hp-threshold));
+      if(!amount)return;
+    }
     if(s.range&&mine){
       const applied=Math.min(amount,e.hp);
       s.range.damage+=applied;s.range.total+=applied;
@@ -200,9 +236,9 @@ export class Battle {
     const boss=isChief(e.kind),heavy=e.kind==='titan'||e.kind==='horror',value=boss?16:e.elite?6:heavy?4:e.kind==='demon'?2:1;
     this.event('kill',{x:e.x,z:e.z,h:e.h,kind:e.kind,size:e.r,color:foes[e.kind].color});
     if(mine){
-      s.kills++;s.combo=s.comboTime>0?s.combo+1:1;s.comboTime=2.6;s.peak=Math.max(s.combo,s.peak);
+      s.kills++;mutationKill(this,e);s.combo=s.comboTime>0?s.combo+1:1;s.comboTime=2.6;s.peak=Math.max(s.combo,s.peak);
       s.score+=value*(100+s.wave*5+Math.min(10,s.combo-1)*10);
-      p.hp=Math.min(p.maxHp,p.hp+p.stats.heal);
+      if(!p.dead)p.hp=Math.min(p.maxHp,p.hp+p.stats.heal);
     }else {s.alliedKills++;s.score+=value*20}
     s.corpses.push({x:e.x,z:e.z,a:e.a,kind:e.kind,size:e.size,life:9});
     if(s.corpses.length>18)s.corpses.shift();
@@ -210,10 +246,12 @@ export class Battle {
       s.strikes=s.strikes.filter(z=>z.owner!==e.id);
       return;
     }
+    onKill(this,e);
     if(boss){
       s.bosses++;
+      if(e.kind==='ark'){s.tour.arks++;s.tour.guarantee=true;s.unit.ready=s.time}
       if(e.guardian!=null)s.front.cleared++;
-      p.hp=Math.min(p.maxHp,p.hp+Math.ceil(p.maxHp*.17));
+      if(!p.dead)p.hp=Math.min(p.maxHp,p.hp+Math.ceil(p.maxHp*.17));
       s.score+=1750;s.rerolls=Math.min(3,s.rerolls+1);
       this.notice(foes[e.kind].name+' повержен'+(e.kind==='queen'?'а':''),'evolve');
       s.strikes=s.strikes.filter(z=>z.owner!==e.id);
@@ -232,11 +270,18 @@ export class Battle {
     }
   }
   hurt(t,amount,ignoreHeight=false){
-    if(t.dead)return;
+    if(t.dead||t.down)return;
     const s=this.s,p=s.player;
+    if(t.kind==='relay'){
+      t.hp=Math.max(0,t.hp-Math.max(1,Math.round(amount)));t.flash=.69;
+      if(t.hp<=0)t.dead=true;
+      return;
+    }
+    if(t.role&&t.shield>s.time)return;
     if(t===p){
       if(p.invul>0||p.h>.53&&!ignoreHeight)return;
       p.invul=.52;
+      if(p.ride)amount*=p.ride.boost>s.time?.12:.42;
       amount=Math.max(1,Math.round(amount*(1-Math.min(.72,p.stats.shell*.01))*(ditch(p.x,p.z)<1?.78:1)));
       this.event('hurt',{amount});
     }
@@ -246,6 +291,7 @@ export class Battle {
       p.hp=p.maxHp;p.invul=2;this.notice('Полигон · Здоровье восстановлено','radio');return;
     }
     if(t===p&&survive(this,p))return;
+    if(t.role){downed(this,t);return}
     t.dead=true;t.hp=0;
     if(t===p){s.phase='dead';this.event('end');return}
     if(t.key)recordFor(s,t.band)[t.key]=0;
@@ -356,17 +402,28 @@ export class Battle {
     const s=this.s,p=s.player;
     p.cd=Math.max(-dt,p.cd-dt);p.recoil=Math.max(0,p.recoil-dt);p.flash=Math.max(0,p.flash-dt);
     p.invul=Math.max(0,p.invul-dt);p.jumpCD=Math.max(0,p.jumpCD-dt);
-    if(i.jump&&p.jumpCD<=0&&p.h<=0){
-      p.vy=9.4;p.jumpCD=1.12;echo(this,p);
+    const motor=p.ride?steer(this,i,dt):1;
+    if(p.ride?.boost>s.time)i={...i,x:Math.sin(p.ride.dir),z:Math.cos(p.ride.dir)};
+    if(!p.ride&&i.jump&&p.jumpCD<=0&&p.h<=0){
+      p.vy=9.4;p.jumpCD=1.12;echo(this,p);jumpHole(this,p);
       this.event('jump',{x:p.x,z:p.z});
     }
     if(p.vy>0||p.h>0){
       p.vy-=24*dt;p.h+=p.vy*dt;
-      if(p.h<=0){p.h=0;p.vy=0;this.event('land',{x:p.x,z:p.z})}
+      if(p.h<=0){p.h=0;p.vy=0;landJob(this);landBrood(this);this.event('land',{x:p.x,z:p.z})}
     }
     const move=Math.hypot(i.x,i.z),v=5.25*(1+p.stats.rush*.01)*(p.h>0?1.12:1);
-    const speed=v*dt/Math.max(1,move);
+    const courier=!s.range&&s.ops.job?.id==='flag'&&s.ops.job.n===1;
+    const speed=v*dt*motor*(courier?.78:1)/Math.max(1,move);
     p.x+=i.x*speed;p.z+=i.z*speed;
+    if(station(s)){
+      const r=s.sortie;
+      p.x=bound(p.x,-17,17);p.z=Math.max(13,p.z);
+      const d=Math.sqrt(dist2(p,r));
+      if(d<1.28&&p.h<1.21){
+        p.x=r.x+(d?(p.x-r.x)/d:1)*1.28;p.z=r.z+(d?(p.z-r.z)/d:0)*1.28;
+      }
+    }
     this.avoidTanks(p);resolve(p);
     p.dx=i.x*speed/dt;p.dz=i.z*speed/dt;
     p.motion=Math.min(1,move);
@@ -392,11 +449,13 @@ export class Battle {
       p.focus+=dt;
       if(p.cd<=0)this.fire(p);
     }else{
+      if(p.focus>0)holdTime(this,p);
       p.focus=0;p.target=-1;
       if(move>.04)p.a+=delta(p.a,p.dir)*Math.min(1,dt*12);
     }
+    if(p.ride)cannon(this,target);
     brood(this,p,dt,target);
-    fireGrafts(this,p,dt,target);
+    fireGrafts(this,p,dt,target);mutate(this);
     p.pitch=(p.pitch||0)+(this.aimPitch(p,target)-(p.pitch||0))*Math.min(1,dt*20);
   }
   aimPitch(origin,target){
@@ -406,11 +465,14 @@ export class Battle {
   }
   updateAllies(dt){
     const s=this.s,p=s.player;
+    tickUnit(this,dt);
     for(let a of s.allies){
       if(a.dead)continue;
+      if(a.depart&&a.depart<=s.time){a.dead=true;continue}
       const tank=a.kind==='tank',plane=a.kind==='plane';
       a.cd-=dt;a.flash=Math.max(0,a.flash-dt);a.recoil=Math.max(0,a.recoil-dt);
       a.attack=Math.max(0,a.attack-dt);
+      if(a.role){tickPartner(this,a,dt);continue}
       let target=null;
       const range=plane?12:tank?16:9.2;
       a.scan=(a.scan||0)-dt;
@@ -452,7 +514,7 @@ export class Battle {
       a.recoil=.14;a.attack=.23;
       let power=1+.062*(s.wave-1);
       if(tank){
-        this.projectile(a,aimTo(a,target),60*power,16,16,'shell',target,1.58);a.cd=4.1;
+        this.projectile(a,aimTo(a,target),a.convoy?154*squadPower(s):60*power,16,16,'shell',target,1.58);a.cd=a.convoy?1.7:4.1;
         this.event('tank',{x:a.x,z:a.z});
       }else{
         const dir=aimTo(a,target)+(this.rng()-.5)*(plane?.075:.19);
@@ -463,11 +525,12 @@ export class Battle {
   }
   targetFor(e){
     const s=this.s;
+    if(e.raider&&station(s)&&!s.sortie.dead)return s.sortie;
     if(e.hunter||isChief(e.kind)||dist2(s.player,e)>22**2)return s.player;
     let victim=s.player,best=dist2(e,victim)*1.06;
     for(const a of s.allies){
-      if(a.dead||a.kind==='plane'&&!e.fly&&e.kind!=='spitter'||e.kind==='boss')continue;
-      let d=dist2(e,a)*(a.kind==='plane'?.32:1);
+      if(a.dead||a.down||a.kind==='plane'&&!e.fly&&e.kind!=='spitter'||e.kind==='boss')continue;
+      let d=dist2(e,a)*(a.kind==='plane'?.32:a.convoy?.19:1);
       if(d<best){best=d;victim=a}
     }
     return victim;
@@ -488,7 +551,7 @@ export class Battle {
     const k=foes[e.kind],boss=isChief(e.kind);
     e.cd=k.cd;e.recoil=.26;
     if(e.kind==='wing'||e.kind==='spitter'){
-      if(t&&!t.dead){
+      if(t&&!t.dead&&!t.down){
         const air=t.kind==='plane';
         const travel=Math.sqrt(dist2(e,t))/(air?15:e.fly?6.3:7.5);
         const lead=travel*(e.kind==='spitter'?.94:.66);
@@ -502,7 +565,7 @@ export class Battle {
     }else if(boss||e.kind==='titan'||e.kind==='horror'){
       const r=boss?4.2:e.kind==='titan'?2.65:2.16;
       this.event('blast',{x:e.tx,z:e.tz,r,style:'enemy'});
-      for(let u of [this.s.player,...this.s.allies]){
+      for(let u of underFire(this.s)){
         if(sq(u.x-e.tx,u.z-e.tz)<(r+u.r*.35)**2&&u.kind!=='plane')this.hurt(u,e.damage);
       }
       if(e.kind==='boss'){
@@ -531,12 +594,13 @@ export class Battle {
       }
       if(e.chill>0)e.chill-=dt;
       if(e.corrosion>0)e.corrosion-=dt;
+      if(e.kind==='ark')arkTick(this,e,dt);
       if(boss){if(intercept(this,e,dt))continue;command(this,e,dt)}
       if(e.pull>0)dragTarget(this,e,dt);
       if(e.still){resolve(e,!!e.fly);continue}
       if(e.wind>0){
         e.wind-=dt;
-        if(e.wind<=0)this.swing(e,e.victim===0?s.player:s.allies.find(a=>a.id===e.victim));
+        if(e.wind<=0)this.swing(e,e.victim===0?s.player:e.victim==='siege'?s.sortie:s.allies.find(a=>a.id===e.victim));
         continue;
       }
       if(e.stun>0&&!boss||e.age<.25)continue;
@@ -556,7 +620,7 @@ export class Battle {
         const turn=e.fly||e.charge>0?a:chase(e,t,a,d);
         e.movingSince=(e.movingSince||0)+dt;
         e.a+=delta(e.a,turn)*Math.min(1,dt*14);
-        const stride=e.speed*dt*(e.charge>0?3.3:1)*(e.chill>0?boss?.818:.52:1);
+        const stride=e.speed*dt*(e.fury&&e.hp<e.maxHp*.55?2:1)*(e.charge>0?3.3:1)*(e.chill>0?boss?.818:.52:1);
         e.x+=Math.sin(turn)*stride;e.z+=Math.cos(turn)*stride;
         e.walk+=stride*3/e.size;e.motion=1;
       }else e.a=a;
@@ -584,18 +648,19 @@ export class Battle {
         if(flyingSaw(this,b,dt))s.shots.splice(i,1);
         continue;
       }
-      const step=dt*b.speed;
+      const deltaT=enemy&&slowed(s)?dt*.19:dt;
+      const step=deltaT*b.speed;
       if(hive){
         const target=s.foes.find(e=>!e.dead&&e.id===b.target)||this.nearest(b,6.5);
         if(target){b.a+=delta(b.a,aimTo(b,target))*Math.min(1,dt*11);b.dx=Math.sin(b.a);b.dz=Math.cos(b.a);b.endH=target.h+.5}
       }
-      b.x+=b.dx*step;b.z+=b.dz*step;b.travel+=step;b.life-=dt;
+      b.x+=b.dx*step;b.z+=b.dz*step;b.travel+=step;b.life-=deltaT;
       const frac=Math.min(1,b.travel/Math.max(.1,b.dist));
       b.h=b.startH+(b.endH-b.startH)*frac+((b.kind==='shell'||b.kind==='acid'||b.kind==='bile')?1.26*Math.sin(Math.PI*frac):0);
       let kill=b.travel>=Math.min(b.range,b.cap??b.range)||b.life<=0||Math.abs(b.x)>40||b.z>REAR+5||Math.abs(b.z-s.player.z)>54;
       if(enemy){
-        for(const t of [s.player,...s.allies]){
-          if(t.dead||t.kind==='plane'&&t.id!==b.target||dist2(t,b)>(t.r+.2)**2)continue;
+        for(const t of underFire(s)){
+          if(t.dead||t.down||t.kind==='plane'&&t.id!==b.target||dist2(t,b)>(t.r+.2)**2)continue;
           if(t===s.player&&t.h>.53||Math.abs(b.h-t.h)>(t.kind==='tank'?2:1.65))continue;
           this.hurt(t,b.damage);kill=true;
           this.event('spark',{x:b.x,z:b.z,h:b.h,color:0xdda8ff});break;
@@ -618,7 +683,7 @@ export class Battle {
           }else if(b.kind==='rift'){
             s.zones.push({x:b.x,z:b.z,life:1.76,r:3.68,tick:0,damage:b.damage*.151});
             this.blast(b.x,b.z,3.31,b.damage,true,'rift');
-          }else this.blast(b.x,b.z,b.kind==='shell'?2.65:3.8,b.damage,b.kind!=='shell',b.kind);
+          }else this.blast(b.x,b.z,b.kind==='shell'?2.65:3.8,b.damage,b.kind!=='shell'||b.crew,b.kind);
         }
       }
       if(kill)s.shots.splice(i,1);
@@ -656,7 +721,7 @@ export class Battle {
     for(let zone of s.strikes){
       if(zone.source!==-1||zone.life>dt)continue;
       this.event('blast',{x:zone.x,z:zone.z,r:zone.r,style:'enemy'});
-      for(let u of [s.player,...s.allies])if(u.kind!=='plane'&&dist2(zone,u)<zone.r**2)this.hurt(u,15+Math.round(n*1.6));
+      for(let u of underFire(s))if(u.kind!=='plane'&&dist2(zone,u)<zone.r**2)this.hurt(u,15+Math.round(n*1.6));
       for(let f of s.foes)if(!f.fly&&!f.dead&&dist2(zone,f)<zone.r**2)this.damage(f,40+n*6);
     }
   }
@@ -678,7 +743,7 @@ export class Battle {
       if(s.waveBoss){s.waveBoss=false;s.total++;this.spawn('boss');return}
       s.strikes=s.strikes.filter(z=>z.source===-2);s.phase='rest';s.rest=s.restSpan=5/(1+Math.max(0,pressure(s.player.z))*.56);s.score+=400*n;
       s.player.hp=Math.min(s.player.maxHp,s.player.hp+Math.ceil(.16*s.player.maxHp));
-      this.event('clear',{n});
+      s.tour.cleared=n;account(this);this.event('clear',{n});
     }
   }
   step(dt,i){
@@ -690,15 +755,22 @@ export class Battle {
     if(!s.range){
       progress(this,dt,spawnAlly);
       this.updateAllies(dt);
+      operations(this,dt);
     }
-    this.updateFoes(dt);
+    const enemyDt=slowed(s)?dt*.19:dt;
+    this.updateFoes(enemyDt);
     this.updateShots(dt);
     if(!s.range)this.shelling(dt);
-    checkStrikes(this,dt);
+    checkStrikes(this,dt,enemyDt);
     s.foes=s.foes.filter(e=>!e.dead);s.allies=s.allies.filter(a=>!a.dead);
     s.corpses=s.corpses.filter(c=>(c.life-=dt)>0);
-    s.strikes=s.strikes.filter(z=>(z.life-=dt)>0&&(z.source<0||s.foes.some(e=>e.id===z.source)));
+    s.strikes=s.strikes.filter(z=>(z.life-=z.source>=0||z.source===-3?enemyDt:dt)>0&&(z.source<0||s.foes.some(e=>e.id===z.source)));
     if(s.range){rangeTick(this,dt);return}
-    if(!s.player.dead){this.updateWave(dt);if(!s.offering)this.collect(dt)}
+    if(!s.player.dead){
+      this.updateWave(dt);sortieTick(this,dt);
+      if(s.phase!=='dead'&&!s.offering)this.collect(dt);
+    }
+    if(s.player.dead)s.player.hp=0;
+    if(s.phase==='dead'||s.time>=s.tour.nextCheck)account(this);
   }
 }

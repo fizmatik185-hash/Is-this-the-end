@@ -1,5 +1,5 @@
 import {Shape,lit,matrix,child} from './geometry.js';
-import {queen,herald,poseQueen,poseHerald} from './chiefs.js';
+import {queen,herald,poseQueen,poseHerald,ark,poseArk} from './chiefs.js';
 import {TAU} from './field.js';
 const sides=[-1,1],bone=0xf2cca0,ash=0x26202e,ebony=0x16111f,lava=lit(0xff4211,2.6),hot=lit(0xffbd15,3);
 function beetle(kind){
@@ -134,11 +134,12 @@ function flyer(big){
 }
 export function buildMonsters(){
   const d=demon();
-  return {beetle:beetle('beetle'),skitter:beetle('skitter'),spitter:beetle('spitter'),demon:d,titan:d,boss:demon(true),queen:queen(),herald:herald(),wing:flyer(false),horror:flyer(true)};
+  return {beetle:beetle('beetle'),skitter:beetle('skitter'),spitter:beetle('spitter'),demon:d,titan:d,boss:demon(true),queen:queen(),herald:herald(),ark:ark(),wing:flyer(false),horror:flyer(true)};
 }
 export function poseMonster(put,libs,e,t,root,fallen=false,lod=false){
   const k=e.kind,m=libs.foes[k],phase=e.walk||0,run=e.motion||0,att=e.wind>0?1-e.wind/e.maxWind:0;
   const kick=(e.recoil||0)*4,die=fallen?1:0;
+  if(k==='ark')return poseArk(put,m,e,t,root,att,kick,lod);
   if(k==='queen')return poseQueen(put,m,e,t,root,att,kick);
   if(k==='herald')return poseHerald(put,m,e,t,root,att,kick,lod);
   if(m.jaw){

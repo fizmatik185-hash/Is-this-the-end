@@ -1,16 +1,17 @@
 import {dist2,aimTo} from './field.js';
 
 export const organs={
+  ark:{name:'Шифратор',icon:'tower',color:0x7de9fc,info:n=>'Перезарядка приказов быстрее на '+n+' с.'},
   queen:{name:'Выводок',icon:'bio',color:0xffbe31,info:n=>'Раз в 6 с выпускает '+(n+1)+' самонаводящихся личинки.'},
   herald:{name:'Отзвук',icon:'burst',color:0x50ecff,info:n=>'Прыжок гасит вражеские снаряды в радиусе '+(n+3)+' м.'},
   boss:{name:'Второе дыхание',icon:'heart',color:0xff4734,info:()=>'Один раз спасает от гибели и возвращает 60% здоровья.'}
 };
 export function symbiont(){
-  return {queen:0,herald:0,boss:0,hatch:0};
+  return {ark:0,queen:0,herald:0,boss:0,hatch:0};
 }
 export function absorb(g,l){
   const s=g.s,p=s.player,k=l.organ,t=p.organs;
-  const n=k==='boss'?1:Math.min(3,t[k]+1);
+  const n=k==='boss'?1:Math.min(3,(t[k]||0)+1);
   const repeated=t[k]===n;
   if(repeated){s.score+=900;s.rerolls=Math.min(3,s.rerolls+1)}
   t[k]=n;t.hatch=0;

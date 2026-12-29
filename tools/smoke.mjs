@@ -378,8 +378,11 @@ async function release(url,offline=false){
     await p.evaluate(async()=>{await navigator.serviceWorker.ready});
     await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const count=await p.evaluate(async()=>{let cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).length});
-    assert.ok(count>=39);
-    await p.context().setOffline(true);await p.goto(baseURL+'winter.html');await p.waitForSelector('[data-action=start]');
+    assert.ok(count>=40);
+    await p.context().setOffline(true);
+    for(const page of ['winter.html','squad.html']){
+      await p.goto(baseURL+page);await p.waitForSelector('[data-action="hq/drill"]');
+    }
   }
   assert.equal(await p.evaluate(()=>typeof window.qa),'undefined');
   await tap(p,'settings');await tap(p,'set/quality/eco');await tap(p,'back');

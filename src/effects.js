@@ -9,7 +9,7 @@ import {isChief,indexAt,recordOf,postAt,survivors,medic} from './front.js';
 import {TAU,elevation,bound} from './field.js';
 const V=T.Vector3,axis=new V(0,1,0),mat=(opts={})=>new T.MeshBasicMaterial(opts);
 const jetColors=[0xfeffef,0x94faff,0x43c8ff,0x176eeb];
-const flameColors=[0xfff78d,0xff9523,0xff5e13,0xcc3017],beamColors={ally:'#ffe191',strafe:'#8dfef2',...Object.fromEntries(Object.entries(weapons).map(([k,w])=>[k,w.color]))};
+const flameColors=[0xfff78d,0xff9523,0xff5e13,0xcc3017],beamColors={heal:'#85ff9a',squad:'#96eeff',ally:'#ffe191',strafe:'#8dfef2',...Object.fromEntries(Object.entries(weapons).map(([k,w])=>[k,w.color]))};
 function gradient(stops){
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=96;
@@ -94,10 +94,10 @@ export class Effects {
     const parts=this.parts,crowded=this.crowded,detail=this.v.detail&&!crowded;
     switch(e.t){
       case 'ray':{
-        const ally=e.style==='ally'||e.style==='strafe',energy=['laser','beam','arc','watch','frost'].includes(e.style);
+        const ally=e.style==='ally'||e.style==='strafe'||e.style==='squad',energy=['laser','beam','arc','watch','frost'].includes(e.style);
         let a=pos(e.x,e.z,e.h),b=pos(e.x2,e.z2,e.h2);
         const off=e.a===undefined||e.style==='watch'?0:ally?.86:1.31;
-        let span=ally?.074:e.style==='harpoon'?.211:energy?(crowded?.073:.111):.069;
+        let span=e.style==='heal'?.43:e.style==='squad'?.128:ally?.074:e.style==='harpoon'?.211:energy?(crowded?.073:.111):.069;
         let delta=b.clone().sub(a);
         if(delta.length()>off)a.addScaledVector(delta.normalize(),off);
         const c=beamColors[e.style];
@@ -109,7 +109,7 @@ export class Effects {
             if(k!==n){t.y+=Math.random()*.52-.22;t.x+=Math.random()*.49-.21;t.z+=Math.random()*.47-.23}
             parts.push({type:'line',a:last,b:t,color:c,life:.134,duration:.134,width:crowded?.046:.075,energy:true});last=t;
           }
-        }else parts.push({type:'line',a,b,color:c,life:span,duration:span,width:ally?.026:energy?e.style==='beam'?crowded?.071:.136:crowded?.052:.077:e.style==='harpoon'?.094:.047,energy});
+        }else parts.push({type:'line',a,b,color:c,life:span,duration:span,width:e.style==='heal'?.126:e.style==='squad'?.055:ally?.026:energy?e.style==='beam'?crowded?.071:.136:crowded?.052:.077:e.style==='harpoon'?.094:.047,energy});
         if(e.hit&&!ally&&!crowded){particles(parts,b,detail?3:2,[c,0xfff7c7,0xd74e20],2.4,.062)}
         break;
       }
@@ -302,13 +302,22 @@ export class Effects {
     if(!detail)return;
     const steps=this.steps,last=steps.at(-1);
     if(p.motion>.2&&p.h===0&&(!last||(last.x-p.x)**2+(last.z-p.z)**2>.59)){
-      const offset=this.foot*-.128;
-      this.foot=-this.foot;
-      steps.push({x:p.x+Math.cos(p.dir)*offset,z:p.z-Math.sin(p.dir)*offset,a:p.dir,t});
+      if(p.ride){
+        const a=p.ride.dir;
+        steps.push({x:p.x,z:p.z,a,t,tracks:true});
+      }else{
+        const offset=this.foot*-.128;
+        this.foot=-this.foot;
+        steps.push({x:p.x+Math.cos(p.dir)*offset,z:p.z-Math.sin(p.dir)*offset,a:p.dir,t});
+      }
     }
     while(steps.length&&(steps.length>24||steps[0].t<t-5))steps.shift();
     for(let pt of steps){
-      if(v.near(pt.x,pt.z))this.ground('boot',pt.x,pt.z,.167,ice>.5?0x293445:0x8f3b2b,.046,.31,pt.a);
+      if(!v.near(pt.x,pt.z))continue;
+      const ink=ice>.5?0x293445:0x8f3b2b;
+      if(pt.tracks)for(const side of [-.97,.97]){
+        this.ground('boot',pt.x+Math.cos(pt.a)*side,pt.z-Math.sin(pt.a)*side,.36,ink,.049,.458,pt.a);
+      }else this.ground('boot',pt.x,pt.z,.167,ink,.046,.31,pt.a);
     }
   }
   world(s,dt){

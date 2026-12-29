@@ -1,12 +1,15 @@
 import {icon as I} from './icons.js';
 import {iconBtn,btn,primary,fmt} from './layout.js';
-import {indexAt,getBand,recordOf,objective,survivors,bossDepth,medic,chiefs,isChief,road,railZ,region,randomSource,WIDTH,REAR} from './front.js';
+import {indexAt,getBand,recordOf,objective,survivors,bossDepth,medic,guardians as chiefs,isChief,road,railZ,region,randomSource,WIDTH,REAR} from './front.js';
 import {foes} from './catalog.js';
 import {TAU,bound} from './field.js';
 
+import {sorties,sortieText,station,objectiveFor} from './sorties.js';
+import {jobs,goalText} from './operations.js';
 const ink='#182f3c',blue='#195873',red='#b62d20',brown='#755d3a',paper='#efe2c0';
 const distance=(p,u)=>Math.round(Math.hypot(u.x-p.x,u.z-p.z));
 export function chartUI(s){
+  const j=s.ops.job;
   const f=s.front,p=s.player,a=objective(s),chief=s.foes.find(e=>isChief(e.kind));
   const enemy=chief?chief.kind:chiefs[f.gate%chiefs.length];
   const remaining=chief?distance(p,chief):Math.max(0,Math.ceil(bossDepth(f.gate)+p.z));
@@ -22,7 +25,7 @@ export function chartUI(s){
     <section>
       ${line(med?'health':a.kind==='radio'?'tower':'gun',a.label,distance(p,a),hint)}
       ${line('kill',foes[enemy].name,remaining,enemyText)}
-      ${med?line('ground','Передовая',Math.max(0,Math.round(p.z)),'Выше по карте · К разлому'):line('health','Медпункт',distance(p,medic),f.medWave===s.wave?'Закрыт до следующей волны':'Внизу карты · У шлагбаума')}
+      ${s.sortie?line(sorties[s.sortie.id].icon,sorties[s.sortie.id].name,distance(p,s.sortie),sortieText(s)):j?line(jobs[j.id].icon,jobs[j.id].name,distance(p,j),goalText(j)+' · '+Math.ceil(j.until-s.time)+' с'):med?line('ground','Передовая',Math.max(0,Math.round(p.z)),'Выше по карте · К разлому'):line('health','Медпункт',distance(p,medic),f.medWave===s.wave?'Закрыт до следующей волны':'Внизу карты · У шлагбаума')}
     </section>
     <div class="logbook"><span>Рубеж <b>${fmt(f.best)} м</b></span><span>Посты <b>${f.posts}</b></span><span>Боссы <b>${s.bosses}</b></span></div>
     ${primary('resume','К бою')}
@@ -139,6 +142,11 @@ export function drawChart(s,page=0){
   for(let u of s.foes){
     const x=X(u.x),y=Y(u.z),r=sz*(isChief(u.kind)?.81:.328);
     path([[x-r,y-r*.81],[x+r,y-r*.81],[x,y+r]],paper,1,red);
+  }
+  if(s.ops.job||s.sortie){
+    const j=s.ops.job||s.sortie,xx=X(j.x),yy=Y(j.z);
+    spot(xx,yy,sz*.78,s.sortie?'#77efa9':'#ffcf66',ink,1.6);
+    text('!',xx,yy,ink,.99,'center',false,'Os');
   }
   const x=X(p.x),y=Y(p.z),r=sz*1.03;
   spot(x,y,r*1.23,paper,red,1.6);

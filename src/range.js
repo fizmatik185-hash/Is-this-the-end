@@ -1,10 +1,13 @@
+import {mount,dismount} from './armor.js';
 import {order} from './catalog.js';
 import {install} from './fusion.js';
+import {resetGenes} from './mutations.js';
+import {launch} from './ark.js';
 import {chiefs} from './front.js';
 
 // The range shares weapons, enemies, physics and telegraphs with the campaign.
 // Its state is created on demand and is never sent to a save or a high score.
-export const lanes=['Мишени','Стая','Царица','Звонарь','Владыка'];
+export const lanes=['Мишени','Стая','Царица','Звонарь','Владыка','Ковчег'];
 export function rangeLoadout(g,forms,base){
   const s=g.s;
   if(!s.range||!Array.isArray(forms)||!forms.every(k=>order.includes(k))||!order.includes(base))return false;
@@ -40,7 +43,9 @@ export function resetLane(g,lane){
   Object.assign(p,{x:0,z:0,a:Math.PI,dir:Math.PI,h:0,vy:0,hp:p.maxHp,
     invul:0,flash:0,motion:0,dead:false,cd:0,jumpCD:0,focus:0,trigger:false,target:-1,
     clocks:{},shots:0,biting:0,volley:null,recoil:0,pitch:0});
-  fill(g);
+  dismount(g,false);
+  if(s.practiceTank)mount(g);
+  resetGenes(s);fill(g);
   g.fx.length=0;
   return true;
 }
@@ -64,6 +69,7 @@ function fill(g){
     const e=g.spawn(chiefs[lane-2]);
     Object.assign(e,{roar:1.3,hp:e.maxHp*4,maxHp:e.maxHp*4});
     if(!s.player.x&&!s.player.z)Object.assign(e,{x:0,z:-9.78,a:0});
+    if(e.kind==='ark')launch(g,e,3);
   }
   s.spawnCD=1.45;s.total=s.foes.length;
 }

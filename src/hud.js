@@ -3,6 +3,14 @@ import {weapons,foes,rangeOf,order} from './catalog.js';
 import {lanes} from './range.js';
 import {isChief,objective,region} from './front.js';
 import {$,num,fmt} from './layout.js';
+import {partners,medals,anomalies,skins} from './career.js';
+import {radioTime,active} from './squad.js';
+import {jobs,perils,goalText} from './operations.js';
+import {slowed} from './mutations.js';
+import {station,raid,objectiveFor,sortieText} from './sorties.js';
+import {dashDelay} from './armor.js';
+import {beacon} from './ark.js';
+import {icon} from './icons.js';
 const set=(id,text)=>{let el=$(id);text=String(text);if(el.textContent!==text)el.textContent=text};
 function bar(id,t){$(id).style.transform='scaleX('+bound(t,0,1).toFixed(3)+')'}
 export class Hud {
@@ -10,7 +18,8 @@ export class Hud {
     this.v=view;this.settings=settings;this.ctx=$('markers').getContext('2d');this.resize();this.reset();
   }
   reset(){
-    this.points=[];this.damaged=0;this.hintTime=0;this.fired=false;this.stepped=false;this.guided=false;
+    this.mail=[];this.readTime=0;this.dialogue=0;this.lastHud=null;this.points=[];this.damaged=0;this.hintTime=0;this.fired=false;this.stepped=false;this.guided=false;
+    for(const id of ['comms','signal','serviceAward'])set(id,'');
     $('alert').className='';$('wound').style.opacity=0;
   }
   size(){return this.v.w>this.v.h?bound(this.v.h*.021,11,20):bound(this.v.w*.031,11,20)}
@@ -30,6 +39,20 @@ export class Hud {
       if(list.length>=(crowded?11:19))list.shift();
       list.push({...e,dx:Math.random()*15-7.5,life:.623});
     }
+    if(e.t==='assist'&&!this.v.fx.crowded&&this.points.length<11){
+      this.points.push({...e,dx:0,life:.62,amount:0});
+    }
+    if(e.t==='comms'){
+      const b=partners[e.role];this.dialogue=3.31;
+      const el=$('comms');el.style.setProperty('--voice',b.color);
+      el.innerHTML=icon(b.icon)+'<div><b>'+b.name+'</b> '+e.text+'</div>';
+    }
+    if(e.t==='dispatch')this.say(jobs[e.id].name,'mission');
+    if(e.t==='medal'){
+      const m=medals.find(a=>a.id===e.id);
+      this.mail.push(m.name+' · '+(m.skin?'Облик «'+skins[m.skin].name+'»':'Мутация «'+anomalies[m.mutation].name+'»'));
+    }
+    if(e.t==='success')this.say('Задание выполнено  +6 ★','mission');
     if(e.t==='hurt')this.damaged=.367;
     if(e.t==='notice')this.say(e.text,e.k);
     if(e.t==='sector')this.say(e.title,'sector');
@@ -43,6 +66,39 @@ export class Hud {
   }
   sync(s,dt){
     const p=s.player;
+    const radio=$('orders'),u=s.unit,d=s.ops,cd=radioTime(s),j=d.job;
+    const crew=s.allies.filter(active).length,down=s.allies.find(a=>a.role&&a.down);
+    const call=s.range?'Мутации':cd?cd+' с':!crew?'Вызов':u.barrage>s.time?'Огонь':u.anchor?'На месте':'Отряд';
+    if(this.lastHud!==call){
+      this.lastHud=call;set('orderLabel',call);
+      radio.ariaLabel=s.range?'Мутации на полигоне':'Приказы отряду';
+      radio.classList.toggle('busy',!s.range&&cd>0);
+      $('radioIcon').innerHTML=icon(s.range?'dna':!crew?'tower':'team');
+    }
+    radio.classList.toggle('distress',!!down);
+    set('teamCount',s.range?s.tour.genes.length:down?'!':crew);
+    const slow=slowed(s),armed=s.tour.genes.includes('time')&&p.focus>=3&&!(s.tour.ability.recover>s.time);
+    $('game').classList.toggle('slowed',slow);
+    let signal='';
+    const beaconPoint=beacon(s);
+    if(beaconPoint)signal=(s.range?'К маяку':'Приказ или маяк')+' · '+Math.min(100,Math.floor(beaconPoint.charge/1.82*100))+'%';
+    else if(s.range)signal=armed?'Отпусти огонь':slow?'Мёртвый час':'';
+    else if(d.shock>0)signal='Разряд · '+d.shock.toFixed(1)+' с';
+    else if(down)signal=partners[down.role].name+' · Помоги · '+Math.ceil(down.down)+' с';
+    else if(s.sortie)signal=sortieText(s);
+    else if(!s.range&&s.foes.some(e=>e.kind==='ark'))signal='Ковчег · Бей по сердцу';
+    else if(j)signal=goalText(j)+' · '+Math.ceil(j.until-s.time)+' с';
+    else if(s.phase==='fight'&&d.threats.length)signal=d.threats.map(k=>perils[k].name).join(' + ');
+    if(armed&&!s.range&&!down&&!j&&!d.shock&&!s.sortie&&!beaconPoint)signal='Отпусти огонь';
+    set('signal',signal);
+    $('signal').className=beaconPoint?'beacon':d.shock||down?'red':j?'mission':'';
+    this.dialogue-=dt;
+    if(this.dialogue<=0)set('comms','');
+    this.readTime-=dt;
+    if(this.readTime<=0){
+      const mail=this.mail.shift();set('serviceAward',mail?'★  '+mail:'');
+      if(mail)this.readTime=3;
+    }
     set('currentHp',Math.ceil(p.hp));set('maxHp','/ '+p.maxHp);
     set('amount',s.range?s.forms.length+'/'+order.length:s.xp+'/'+s.need);
     bar('hpBar',p.hp/p.maxHp);bar('bioBar',s.range?s.forms.length/order.length:s.xp/s.need);
@@ -55,16 +111,22 @@ export class Hud {
     bar('waveBar',s.phase==='rest'?s.rest/(s.restSpan||5):(s.spawned-s.foes.length)/s.total);
     set('location',region(p.z));set('distance',p.z>1?'−'+Math.floor(p.z)+' м':Math.max(0,Math.floor(-p.z))+' м');
     }
-    for(let k of ['queen','herald','boss'])$('mark-'+k).hidden=!p.organs[k];
+    for(let k of ['queen','herald','boss','ark'])$('mark-'+k).hidden=!p.organs[k];
     set('pts',fmt(s.range?s.range.total:s.score));set('kills',s.kills);set('combo',s.combo>=3?'×'+s.combo:'');
     let boss=s.foes.find(e=>isChief(e.kind));
     $('bossBar').hidden=!boss;
     if(boss){
-      set('chiefName',foes[boss.kind].name);set('weak',boss.exposed>0?'+75% урона':'');
-      $('bossBar').classList.toggle('weak',boss.exposed>0);
+      set('chiefName',foes[boss.kind].name);set('weak',boss.screen?'Щит · '+Math.ceil(boss.screen.left)+' с':boss.exposed>0?'+75% урона':'');
+      $('bossBar').classList.toggle('weak',!boss.screen&&boss.exposed>0);
       $('bossBar').querySelector('i').style.transform='scaleX('+boss.hp/boss.maxHp+')';
     }
-    $('jump').style.setProperty('--cd',Math.ceil(100*p.jumpCD/1.12)+'%');
+    const jump=$('jump');
+    if(jump.classList.contains('dash')!==!!p.ride){
+      jump.classList.toggle('dash',!!p.ride);
+      jump.setAttribute('aria-label',p.ride?'Таран':'Прыжок');
+      jump.querySelector('.icon').outerHTML=icon(p.ride?'fast':'jump');
+    }
+    jump.style.setProperty('--cd',Math.ceil(100*p.jumpCD/(p.ride?dashDelay:1.12))+'%');
     this.damaged=Math.max(0,this.damaged-dt);
     $('wound').style.opacity=String(Math.max(this.damaged*2.46,p.hp/p.maxHp<.25?.23+.16*Math.sin(s.time*5):0));
     if(p.motion>.1)this.stepped=true;
@@ -80,16 +142,26 @@ export class Hud {
       else if(this.hintTime<17&&p.z>-20)hint='Вверх к постам · Вниз к медпункту';
       else if(this.hintTime<24&&s.front.posts===0&&p.z<-20)hint='Голубой круг вызывает авиацию';
     }
-    set('tips',boss?'':hint);
+    if(station(s)&&s.wave===1&&this.hintTime<16)hint='Защити рацию · В круге идёт ремонт';
+    if(raid(s)&&this.hintTime<12)hint='Вверх к стражам · Успей к ракете';
+    if(!s.range&&s.waveTime<5&&d.threats.length)hint=perils[d.threats[s.waveTime<2.5?0:d.threats.length-1]].info;
+    if(p.ride)hint='Т-34'+(s.range?'':' · '+Math.max(0,Math.ceil(p.ride.until-s.time))+' с')+' · Таран вместо прыжка';
+    if(d.shock>0)hint=p.ride?'К отряду или включи таран!':'К своим или в прыжок!';
+    if(armed)hint='Отпусти огонь, чтобы замедлить время';
+    set('tips',boss||this.dialogue>0?'':hint);
   }
   waypoint(s,ctx,u){
     const v=this.v,w=v.w,h=v.h,p=s.player;
-    const a=objective(s);
+    const signal=beacon(s);
+    const fallen=!signal&&s.allies.find(u=>u.role&&u.down);
+    const job=signal||!fallen&&(objectiveFor(s)||!s.foes.some(e=>e.kind==='ark')&&s.ops.job);
+    const a=fallen||job||objective(s);
     const dx=a.x-p.x,dz=a.z-p.z,d=Math.hypot(dx,dz);
     const med=a.kind==='medic',cache=a.kind==='cache';
-    if(d>48||!med&&p.z>3||s.foes.some(e=>isChief(e.kind))&&d>17)return;
+    if(!fallen&&!job&&(d>48||!med&&p.z>3||s.foes.some(e=>isChief(e.kind))&&d>17))return;
+    if(fallen&&d<5||job&&d<(signal?2.8:s.sortie?5.2:job.r+.33))return;
     const r=u*.798,margin=u*1.5;
-    const col=cache?'#ffd167':'#98f2f1',ink='#0d2430';
+    const col=job&&s.sortie&&!signal?'#93ffb0':signal?'#82ffff':fallen?'#ff9274':job?'#ffdc66':cache?'#ffd167':'#98f2f1',ink='#0d2430';
     // Behind-camera projections would point in the wrong direction. Use a
     // ray from the player for off-screen points instead.
     const [sx,sy]=v.project(a.x,elevation(a.x,a.z)+2.54,a.z);
@@ -97,6 +169,7 @@ export class Hud {
     const angle=Math.atan2(dz*.751,dx);
     const narrow=w<h;
     let x=sx,y=sy;
+    if(!narrow&&y>h*.81&&x>w*.28&&x<w*.72)y=h*.783;
     if(off){
       const rx=Math.cos(angle),ry=Math.sin(angle);
       const edge=Math.min((w*.5-margin)/(Math.abs(rx)||.001),(h*.5-margin)/(Math.abs(ry)||.001));
@@ -106,10 +179,11 @@ export class Hud {
         y=Math.max(y,padding);
         if(!narrow&&x>w*.39&&x<w*.61)x=w*(dx<0?.346:.654);
       }else if(narrow&&y>h*.75)y=h*.73;
-      else if(y>h*.6&&Math.abs(x/w-.5)>.257)y=h*.59;
+      else if(y>h*.6&&Math.abs(x/w-.5)>.257)y=h*.512;
+      else if(y>h*.79)y=h*.774;
     }
-    x=bound(x,u*2.2,w-u*2.2);y=bound(y,u*1.42,h-u*1.42);
-    const label=d<10?(med?'Медпункт':cache?'Оружие':'Связь'):Math.round(d)+' м';
+    x=bound(x,(fallen||job?5.4:2.2)*u,w-(fallen||job?5.4:2.2)*u);y=bound(y,u*1.42,h-u*1.42);
+    const label=!fallen&&!job&&d<10?(med?'Медпункт':cache?'Оружие':'Связь'):Math.round(d)+' м';
     ctx.save();ctx.translate(Math.round(x),Math.round(y));
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 '+Math.round(u*1.02)+'px Os,sans-serif';
     const tx=ctx.measureText(label).width;
@@ -120,7 +194,7 @@ export class Hud {
     ctx.fillStyle=ink;ctx.lineWidth=1.26;ctx.strokeStyle=col;
     ctx.beginPath();ctx.moveTo(0,-r*1.31);ctx.lineTo(r*1.31,0);ctx.lineTo(0,r*1.31);ctx.lineTo(-r*1.31,0);ctx.closePath();ctx.fill();ctx.stroke();
     ctx.fillStyle=col;
-    if(med){
+    if(job){ctx.beginPath();ctx.arc(0,0,r*.49,0,TAU);ctx.fill()}else if(med||fallen){
       ctx.fillRect(-r*.161,-r*.611,r*.322,r*1.222);ctx.fillRect(-r*.611,-r*.161,r*1.222,r*.322);
     }else if(cache){
       ctx.fillRect(-r*.53,-r*.31,r*1.06,r*.34);ctx.fillRect(-r*.32,0,r*.23,r*.44);
@@ -136,13 +210,28 @@ export class Hud {
   draw(s,dt,input){
     const ctx=this.ctx,v=this.v,w=v.w,h=v.h,p=s.player,u=this.size();
     ctx.clearRect(0,0,w,h);
-    const [hx,hy]=v.project(p.x,elevation(p.x,p.z)+p.h+1.154,p.z);
+    const [hx,hy]=v.project(p.x,elevation(p.x,p.z)+p.h+(p.ride?1.96:1.154),p.z);
     const keepClear=Math.max(u*1.44,h*1.33/v.distance);
     const marker=(e,high,ally=false)=>{
       let [x,y]=v.project(e.x,elevation(e.x,e.z)+high,e.z);
       if(Math.abs(x-hx)<keepClear&&Math.abs(y-hy)<keepClear)y=hy-keepClear;
       const target=p.target===e.id;
       const size=bound(e.r*1.72,.91,2.37)*u;
+      if(e.role){
+        const name=partners[e.role],tag=e.down?'✚ '+Math.ceil(e.down):name.name;
+        ctx.font='700 '+Math.round(u*.95)+'px Os,sans-serif';
+        const width=ctx.measureText(tag).width+u*.75;
+        ctx.fillStyle=e.down?'#8a211af4':'#10222cdf';
+        ctx.fillRect(x-width/2,y-u*1.55,width,u*1.52);
+        ctx.textAlign='center';ctx.fillStyle=e.down?'#fff5d0':name.color;
+        ctx.fillText(tag,x,y-u*.374);
+        if(!e.down)ctx.fillRect(x-width/2,y,width*bound(e.hp/e.maxHp,0,1),u*.168);
+        return;
+      }
+      if(e.armor&&sq(e.x-p.x,e.z-p.z)>36){
+        ctx.lineWidth=1.6;ctx.strokeStyle='#99bcff';
+        ctx.beginPath();ctx.moveTo(x-5,y-12);ctx.lineTo(x+5,y-12);ctx.lineTo(x+4,y-6);ctx.lineTo(x,y-2);ctx.lineTo(x-4,y-6);ctx.closePath();ctx.fillStyle='#162750';ctx.fill();ctx.stroke();
+      }
       if(ally){
         ctx.beginPath();ctx.moveTo(x-u*.326,y-u*.27);ctx.lineTo(x,y);ctx.lineTo(x+u*.326,y-u*.27);
         ctx.lineWidth=u*.295;ctx.strokeStyle='#22201faf';ctx.stroke();
@@ -164,10 +253,10 @@ export class Hud {
     };
     if(input?.manual&&p.trigger){
       const dx=Math.sin(p.a),dz=Math.cos(p.a),d=rangeOf(p.form,p,s.forms);
-      const [x,y]=v.project(p.x,elevation(p.x,p.z)+p.h+.98,p.z),[tx,ty]=v.project(p.x+d*dx,elevation(p.x,p.z)+p.h+.98,p.z+d*dz);
+      const [x,y]=v.project(p.x,elevation(p.x,p.z)+p.h+(p.ride?1.86:.98),p.z),[tx,ty]=v.project(p.x+d*dx,elevation(p.x,p.z)+p.h+(p.ride?1.86:.98),p.z+d*dz);
       ctx.beginPath();ctx.moveTo(x+.07*(tx-x),y+.07*(ty-y));ctx.lineTo(tx,ty);ctx.setLineDash([4,6]);ctx.strokeStyle='#ffefb69a';ctx.lineWidth=1.72;ctx.stroke();ctx.setLineDash([]);
     }
-    for(let e of s.allies)if(v.near(e.x,e.z))marker(e,e.h+(e.kind==='tank'?2.953:e.kind==='plane'?1.064:2.488),true);
+    for(let e of s.allies)if(v.near(e.x,e.z))marker(e,e.down?1.72:e.h+(e.kind==='tank'?2.953:e.kind==='plane'?1.064:2.488),true);
     for(let e of s.foes){
       const y=e.fly?e.h+1.072:e.r*(e.kind==='demon'||e.kind==='titan'||e.kind==='boss'?4.884:2.59);
       if(v.near(e.x,e.z)&&e.age>.08)marker(e,y);
@@ -204,7 +293,7 @@ export class Hud {
         }
       }
     }
-    if(!s.range)this.waypoint(s,ctx,u);
+    if(!s.range||beacon(s))this.waypoint(s,ctx,u);
     ctx.textAlign='center';
     const busy=v.fx.crowded,labels=[];
     for(let i=this.points.length-1;i>=0;i--){
@@ -219,8 +308,8 @@ export class Hud {
         labels.push({x,y});
       }
       ctx.font='700 '+Math.round(u*(n.crit?(busy?1.163:1.396):busy?1.026:1.135))+'px Os,sans-serif';
-      ctx.globalAlpha=Math.min(1,3*f);ctx.fillStyle=n.heal?'#b1ff5d':n.crit?'#ffd442':'#fff2db';ctx.strokeStyle='#251716cd';ctx.lineWidth=2.97;
-      let txt=(n.heal?'+':'')+n.amount;ctx.strokeText(txt,x,y);ctx.fillText(txt,x,y);
+      ctx.globalAlpha=Math.min(1,3*f);ctx.fillStyle=n.role?partners[n.role].color:n.heal?'#b1ff5d':n.crit?'#ffd442':'#fff2db';ctx.strokeStyle='#251716cd';ctx.lineWidth=2.97;
+      let txt=n.role?partners[n.role].name+' +1':(n.heal?'+':'')+n.amount;ctx.strokeText(txt,x,y);ctx.fillText(txt,x,y);
     }
     ctx.globalAlpha=1;
   }

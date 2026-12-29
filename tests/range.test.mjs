@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Battle,STEP,freshInput} from '../src/game.js';
 import {lanes,practice,rangeLoadout,resetLane,togglePart} from '../src/range.js';
 import {order,weapons,prioritize,wanted,autoIndex} from '../src/catalog.js';
+import {arkTick,breakShield} from '../src/ark.js';
 import {chiefs,unlockAt} from '../src/front.js';
 import {recipes} from '../src/reactions.js';
 import {personalBest,savedRun} from '../src/records.js';
@@ -71,7 +72,16 @@ test('swarm, all bosses and dummies respawn and cannot kill the tester or drop t
     if(lane>=2)assert.equal(s.foes[0].kind,chiefs[lane-2]);
     const lastId=s.foes.at(-1).id;
     g.hurt(s.player,1e6);assert.equal(s.phase,'fight');assert.equal(s.player.hp,s.player.maxHp);
-    for(let e of s.foes)g.damage(e,1e6,true);
+    for(let e of s.foes){
+      if(e.kind==='ark'){
+        for(let i=1;i<=e.stage;i++){
+          assert.equal(e.phase,i);assert.ok(e.screen);
+          breakShield(g,e);g.damage(e,1e6,true);
+          if(!e.dead)arkTick(g,e,STEP);
+        }
+      }else g.damage(e,1e6,true);
+      assert.ok(e.dead);
+    }
     assert.deepEqual(s.loot,[]);
     simulate(g,92);
     assert.ok(s.foes[0].id>lastId);

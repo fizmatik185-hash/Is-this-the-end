@@ -4,8 +4,9 @@ export const SPAN=40, REAR=45.4, HALF=SPAN/2, WIDTH=30.5;
 export const indexAt=z=>Math.max(-1,Math.floor((HALF-z)/SPAN));
 export const postNumber=i=>String(i+6).padStart(2,'0');
 export const bossDepth=k=>56+k*80;
-export const chiefs=['queen','herald','boss'];
-export const isChief=k=>k==='boss'||k==='queen'||k==='herald';
+export const guardians=['queen','herald','boss'];
+export const chiefs=[...guardians,'ark'];
+export const isChief=k=>k==='boss'||k==='queen'||k==='herald'||k==='ark';
 export const pressure=z=>Math.min(1.6,Math.max(-.38,-z/115));
 // Whichever milestone comes first unlocks a tier. A rapid advance should
 // not consume all the late-game finds while the first wave is still alive.

@@ -16,6 +16,18 @@ export function buildWeapon(id){
   s.box(rust,0,-.102,.06,.087,.22,.108,0,-.18);
   s.box(iron,0,.018,.157,.155,.174,.445);
   s.box(black,0,-.14,.265,.118,.258,.151,0,-.19);
+  if(id==='dp'){
+    // A fixed pan magazine, long shroud and folded bipod distinguish the crew gun.
+    s.box(iron,0,.024,.43,.184,.144,.69);
+    s.rod(iron,[0,.032,.57],[0,.032,1.33],.077,.068,9);
+    for(let i=0;i<7;i++)s.rod(black,[0,.032,.74+i*.078],[0,.032,.78+i*.078],.079,.079,8);
+    s.rod(iron,[0,.032,1.29],[0,.032,1.55],.031,.074);
+    s.rod(black,[0,.089,.345],[0,.169,.345],.314,.314,14);
+    s.rod(iron,[0,.169,.345],[0,.181,.345],.271,.27,14);
+    s.rod(copper,[0,.181,.345],[0,.194,.345],.077,.068,9);
+    for(const v of sides)s.rod(black,[v*.069,.014,.995],[v*.115,-.11,.66],.019,.013);
+    return {core:s.build(),length:1.55};
+  }
   if(standard){
     s.rod(black,[0,0,.34],[0,0,.99],.061,.048);
     s.rod(0x754331,[0,0,.25],[0,0,.72],.093,.083);
@@ -131,7 +143,7 @@ export function buildWeapon(id){
   }
   return {core:s.build(.18),top:top.points.length?top.build():null,bottom:bottom.points.length?bottom.build():null,jawZ,length};
 }
-export const armory=()=>Object.fromEntries([...order,'ally'].map(n=>[n,buildWeapon(n)]));
+export const armory=()=>Object.fromEntries([...order,'ally','dp'].map(n=>[n,buildWeapon(n)]));
 export function drawGun(put,weap,root,open=0,t=0,modules=null){
   put(weap.core,root);
   if(modules?.visible)put(modules.geo,root);

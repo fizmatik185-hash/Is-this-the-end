@@ -110,3 +110,82 @@ export function poseHerald(put,m,e,t,root,attack,kick,lod){
     }
   }
 }
+
+// The Ark is a parasite wrapped around a four-engine wreck. Each wing
+// carries a pair of live rotors. The rib armour slides apart over the core.
+export function ark(){
+  const b=new Shape(107,.115),wing=new Shape(192,.088),rotor=new Shape(),rib=new Shape(),link=new Shape(),heart=new Shape();
+  const teal=0x244c54,bark=0x652337,bronze=0xa35a2d;
+  b.horn(dark,[[0,.34,-2.69,.07],[0,.44,-1.67,.55],[0,.27,-.57,.947],[0,.19,.76,.92],[0,.14,1.3,.52],[0,.08,1.56,.12]],10);
+  b.oval(bark,0,-.17,.22,1.12,.78,1.32);
+  b.oval(teal,0,.585,-.6,.726,.766,1.48,0,-.125);
+  for(let i=0;i<5;i++){
+    const z=-1.79+i*.49;
+    b.oval(0x313e46,0,.907+.057*i,z,.698,.294,.469,0,.174,0,0);
+    b.horn(bone,[[0,1,z,.177],[0,1.43,z-.16,.095],[0,1.58,z-.38,0]]);
+    for(let v of sides)b.oval(core,v*.473,1.146,z,.109,.054,.224,0,.21,-v*.42,0);
+  }
+  for(const v of sides){
+    b.horn(bone,[[v*.51,.36,.919,.258],[v*.87,.023,1.471,.196],[v*.714,-.358,1.965,.136],[v*.292,-.473,2.087,0]]);
+    b.horn(0x313b41,[[v*.17,.4,-1.736,.226],[v*.702,.72,-2.331,.318],[v*1.274,1.35,-2.808,0]]);
+    b.horn(0xba4531,[[v*.118,.514,-2.02,.149],[v*.68,.83,-2.422,.15],[v*1.117,1.46,-2.779,0]]);
+    for(let i=0;i<4;i++){
+      const a=.43+i*.076;
+      b.rod(bone,[v*a,.222-i*.18,1.22],[v*(a-.07),-.061-i*.156,1.636],.092,0,6);
+    }
+  }
+  heart.oval(core,0,0,0,.602,.683,.59);
+  heart.oval(bright,0,.193,.338,.436,.457,.351);
+  heart.oval(dark,0,.251,.62,.11,.344,.094,0,-.23);
+  heart.oval(0xffefd1,-.086,.404,.688,.097,.084,.048);
+  rib.horn(teal,[[0,0,0,.182],[.201,.169,.308,.182],[.346,.103,.709,.167],[.377,-.083,1.147,.102],[.131,-.321,1.378,0]],6);
+  rib.horn(bronze,[[0,.153,0,.073],[.201,.338,.308,.067],[.346,.239,.709,.059],[.373,.011,1.146,0]],5);
+  wing.face([0,.061,1],[3.67,.513,.17],[3.268,.429,-.626],[0,0,-1.35],teal,true);
+  wing.box(teal,1.484,.17,-.15,2.844,.245,1.568,.034,0,.124);
+  for(let i=0;i<7;i++){
+    const x=.36+.416*i,y=.09+x*.132;
+    wing.horn(i%2?0x3d494a:0x22323c,[[x,y,.555,.25],[x+.146,y-.174,-.682,.261],[x+.331,y-.483,-1.55+.094*i,0]]);
+    wing.horn(bone,[[x,y+.21,.49,.094],[x+.15,y+.104,-.29,.075],[x+.304,y-.195,-.98,0]]);
+  }
+  for(let j=0;j<2;j++){
+    const x=.986+j*1.496,y=x*.143;
+    wing.rod(dark,[x,y,-.643],[x,y,.827],.335,.373,10);
+    wing.rod(brass,[x,y,.647],[x,y,.882],.392,.402,10);
+    wing.rod(shell,[x,y,.884],[x,y,.966],.352,.328,10);
+    wing.rod(core,[x,y,.958],[x,y,.992],.19,.212,9);
+    wing.box(red,x,y+.31,.127,.13,.034,.891);
+  }
+  wing.horn(bone,[[2.89,.342,-.061,.201],[3.391,.533,-.1,.147],[3.759,1.024,.047,0]]);
+  for(let i=0;i<3;i++){
+    const x=Math.cos(i*TAU/3),y=Math.sin(i*TAU/3);
+    rotor.horn(0x26363e,[[0,0,0,.121],[x*.57,y*.57,-.032,.116],[x*.708,y*.708,-.058,.045]]);
+    rotor.rod(0xea963a,[x*.56,y*.56,-.021],[x*.691,y*.691,-.057],.119,.069,5);
+  }
+  rotor.oval(bone,0,0,.07,.113,.112,.135);
+  link.rod(0x6e2a41,[0,0,0],[0,-.341,.041],.116,.082);
+  link.rod(brass,[0,-.06,.009],[0,-.143,.019],.135,.12);
+  return {body:b.build(.22),wing:wing.build(.191),rotor:rotor.build(),heart:heart.build(),rib:rib.build(),link:link.build()};
+}
+export function poseArk(put,m,e,t,root,attack,kick,lod){
+  const b=child(root,0,.095*Math.sin(t*3.3),0,0,.115+attack*.118-kick*.17,.081*Math.sin(t*1.78));
+  const open=e.exposed>0?.89:e.screen?-.264:.16+.195*Math.sin(t*3.4);
+  put(m.body,b);put(m.heart,child(b,0,.133,1.149+open*.273,0,0,0,.91+.083*Math.sin(t*8)+open*.143));
+  for(const v of sides){
+    const w=child(b,v*.686,.185,-.108,-v*.065,0,v*(.087*Math.sin(t*3.7)-.271*attack),v,1,1);
+    put(m.wing,w);
+    for(let j=0;j<2;j++){
+      const x=.986+j*1.496;
+      put(m.rotor,child(w,x,x*.143,1.06,0,0,t*(12+2*j)));
+    }
+    for(let i=0;i<4;i++){
+      put(m.rib,child(b,v*(.391+.144*i),.774-.252*i,.574,v*(open-.594+i*.122),.147,.036,v,1,1));
+    }
+    for(let i=0;i<(lod?1:3);i++){
+      let pos=child(b,v*(.61+.758*i),-.339+.044*i,-.33,.12,0,v*.128);
+      for(let j=0;j<6;j++){
+        put(m.link,pos);
+        pos=child(pos,0,-.337,.041,0,.26*Math.sin(t*3-i-j*.82),v*(.223*Math.cos(t*4+i-j*.778)+attack*.31),.92);
+      }
+    }
+  }
+}

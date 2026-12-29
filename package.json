@@ -1,7 +1,7 @@
 {
   "name": "eto-konets",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
@@ -10,7 +10,8 @@
     "smoke": "node tools/smoke.mjs",
     "models": "node tools/export-models.mjs",
     "art": "node tools/weapon-art.mjs",
-    "single": "node tools/build.mjs --single"
+    "single": "node tools/build.mjs --single",
+    "field": "node tools/field-smoke.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "6.0.1",

@@ -29,6 +29,7 @@ export const foes={
   titan:{name:'Костолом',hp:351,speed:1.85,damage:23,r:.92,reach:2,cd:2.1,color:0xf73629},
   queen:{name:'Царица улья',hp:770,speed:2.08,damage:18,r:1.32,reach:2.87,cd:2.4,color:0xff8525},
   herald:{name:'Звонарь',hp:1120,speed:2.72,damage:21,r:1.1,reach:5.8,cd:3.7,fly:2.91,color:0x67eeea},
+  ark:{name:'Ковчег',hp:1950,speed:2.57,damage:26,r:1.46,reach:4.86,fly:2.81,cd:3.52,color:0xff9450},
   boss:{name:'Владыка разлома',hp:1450,speed:2.25,damage:28,r:1.36,reach:3.45,cd:2.7,color:0xff3a12}
 };
 export const boosts={
@@ -105,12 +106,15 @@ export function pickOffers(g,grade,rng){
 }
 // Optional for one-handed sessions. This policy reads the same three
 // rolled cards as a manual pick and never consumes an extra reroll.
+export function ordinary(s){
+  return !!s.offering&&!s.organ&&!s.offering.some(c=>c.form||c.rare);
+}
 export function autoIndex(s){
   if(!s.offering?.length)return -1;
   const p=s.player;
   const stat={heal:64,splash:62,shell:55,speed:53,pull:49,crit:52,range:46,rush:45,
     hp:p.hp<p.maxHp*.34?200:p.levels.hp<6?56:11,force:42,fusion:40};
-  const rating=c=>c.form?(c.goal?150:100)+(reaction(c.key,s.forms)?16:0)+weapons[c.key].wave:
+  const rating=c=>c.rare?145:c.form?(c.goal?150:100)+(reaction(c.key,s.forms)?16:0)+weapons[c.key].wave:
     (stat[c.key]||20)/(c.key==='hp'?1:1+.18*p.levels[c.key]);
   let best=0;
   for(let i=1;i<s.offering.length;i++)if(rating(s.offering[i])>rating(s.offering[best]))best=i;

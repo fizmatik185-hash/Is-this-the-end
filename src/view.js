@@ -7,6 +7,7 @@ import {modules} from './grafts.js';
 import {buildMonsters,poseMonster} from './monsters.js';
 import {tank,plane,poseVehicle} from './vehicles.js';
 import {makeTerrain} from './terrain.js';
+import {warEffects} from './warfx.js';
 import {Effects} from './effects.js';
 import {elevation,mix,sq,smooth,bound} from './field.js';
 import {makeLook,printShader,SUN,LIGHTS,FILL,heatAt} from './surface.js';
@@ -143,7 +144,7 @@ export class View {
     const boss=s.foes.find(e=>isChief(e.kind)&&!e.dead);
     // Widen the framing for a boss, preserving the sticks' north-up axes.
     // Bias along the line of fire just enough to see an airborne hit tell.
-    const aspect=this.camera.aspect,base=this.baseDistance;
+    const aspect=this.camera.aspect,base=this.baseDistance*(p.ride?1.18:1);
     const bx=boss?boss.x-p.x:0,bz=boss?boss.z-p.z:0;
     const focus=boss?1-smooth(15.5,25.5,Math.hypot(bx,bz)):0;
     // The bottom of a perspective view covers less ground than the top.
@@ -189,9 +190,22 @@ export class View {
     const pos=matrix(e.x,floor+(e.h||0),e.z,e.a,0,0,size);
     const glow=e.flash>.038?lit(0xffcfba,2.04):e.chill>0?lit(0x8fd5ff,2.54):e.corrosion>0?lit(0x97ff72,1.64):e.elite?lit(0xffb688,1.56):hero?lit(0xffedc3,1.65):0xffffff;
     const put=(geo,m)=>batch.put(geo,m,glow,hero?this.lead:this.libs.material);
-    if(hero||e.kind==='soldier'){
+    if(hero&&e.ride){
+      const m=e.ride;
+      fx.shadow(e.x,e.z,1.64,2.15,m.dir);
+      poseVehicle(put,libs,{kind:'tank',a:m.dir,turret:e.a,recoil:m.kick},t,matrix(e.x,floor+.092,e.z,m.dir,0,0,.829));
+      const hatch=matrix(e.x,floor+.906,e.z,e.a,0,0,.994);
+      poseSoldier(put,libs,{...e,motion:0},t,hatch,true);
+      if(m.boost>t){
+        for(const dir of [-.94,.94]){
+          const x=e.x-1.68*Math.sin(m.dir)+dir*Math.cos(m.dir);
+          const z=e.z-1.68*Math.cos(m.dir)-dir*Math.sin(m.dir);
+          fx.fire(x,z,.19,.71,t,true);
+        }
+      }
+    }else if(hero||e.kind==='soldier'){
       fx.shadow(e.x,e.z,.646,.693,e.a);
-      poseSoldier(put,libs,e,t,pos,hero);
+      poseSoldier(put,libs,e,t,e.down?child(pos,0,.19,0,0,1.456,.37):pos,hero,!!e.down);
     }else if(ally){
       if(e.kind==='tank')fx.shadow(e.x,e.z,1.889,2.78,e.a);
       else fx.shadow(e.x-1.2,e.z+1.24,2.671,1.2,e.a);
@@ -257,9 +271,9 @@ export class View {
     this.libs.grafts.configure(p.form,s.forms);
     this.showActor(p,t,true,true);
     this.airCover(s.front.air,t);
-    fx.ground('hoop',p.x,p.z,.809,0xffe8a2,.169);
-    if(p.invul>.02)fx.ground('hoop',p.x,p.z,.948,0x82f6ff,.251);
-    fx.world(s,dt);
+    fx.ground('hoop',p.x,p.z,p.ride?2.46:.809,0xffe8a2,.169);
+    if(p.invul>.02)fx.ground('hoop',p.x,p.z,p.ride?2.58:.948,0x82f6ff,.251);
+    warEffects(this,s);fx.world(s,dt);
     this.batch.end();
     this.renderer.render(this.scene,this.camera);
   }

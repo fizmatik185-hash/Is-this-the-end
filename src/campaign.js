@@ -1,5 +1,9 @@
-import {getBand,indexAt,recordFor,recordOf,postAt,survivors,chiefs,isChief,medic,bossDepth,region,frontState} from './front.js';
+import {getBand,indexAt,recordFor,recordOf,postAt,survivors,guardians as chiefs,isChief,medic,bossDepth,region,frontState} from './front.js';
 import {bound,dist2,resolve,clearSpot} from './field.js';
+
+import {station,underFire} from './sorties.js';
+import {dispatchArk,arkVolley} from './ark.js';
+import {reinforce,squadPower,squadHit} from './squad.js';
 
 // The rear is resupplied once per wave. The men left beyond the line have no
 // replacements. Sleep remote garrisons without resetting casualties or health.
@@ -54,7 +58,7 @@ export function usePost(g,post){
   s.rerolls=Math.min(3,s.rerolls+1);
   const text='Пост '+post.number;
   if(alive){
-    f.rescued++;
+    f.rescued++;reinforce(g);s.unit.ready=s.time;
     const amount=Math.min(Math.ceil(p.maxHp*.32),p.maxHp-p.hp);
     p.hp+=amount;
     if(amount>0)g.event('number',{x:p.x,z:p.z,amount,heal:true});
@@ -113,6 +117,7 @@ export function progress(g,dt,create){
     const post=postAt(sector);
     if(dist2(p,post)<2.05**2&&!recordOf(s,sector).used)usePost(g,post);
   }
+  if(!station(s))dispatchArk(g);
   if(depth>=bossDepth(f.gate)&&!s.foes.some(e=>isChief(e.kind))&&s.foes.length<42){
     // A crossing ends a lull, but never resurrects a wave already cleared.
     if(s.phase==='rest')g.nextWave(s.wave+1);
@@ -124,17 +129,24 @@ export function progress(g,dt,create){
   }
   airRaid(g,dt);
 }
-export function checkStrikes(g,dt){
+export function checkStrikes(g,dt,enemyDt=dt){
   const s=g.s;
   for(let z of s.strikes){
-    if(z.life>dt)continue;
+    if(z.life>(z.source===-3?enemyDt:dt))continue;
+    if(z.source===-5){
+      g.event('blast',{x:z.x,z:z.z,r:z.r,style:'enemy'});
+      for(const u of underFire(s))if(u.kind!=='plane'&&dist2(u,z)<z.r**2)g.hurt(u,z.damage);
+    }
     if(z.source===-4)g.blast(z.x,z.z,z.r,z.damage,true,'mortar');
-    if(z.source===-2){
+    if(z.source===-2&&z.sapper){
+      g.event('blast',{x:z.x,z:z.z,r:z.r,style:'air'});
+      for(const e of s.foes)if(dist2(z,e)<(z.r+e.r)**2)squadHit(g,e,135*squadPower(s)*(1+.1*s.tour.ranks.veteran),'sapper');
+    }else if(z.source===-2){
       g.blast(z.x,z.z,z.r,105+s.wave*23+Math.min(160,s.front.best*.82),false,'air');
     }
     if(z.source===-3&&s.foes.some(e=>e.id===z.owner&&!e.dead)){
       g.event('blast',{x:z.x,z:z.z,r:z.r,style:'sonic'});
-      for(let u of [s.player,...s.allies])if(u.kind!=='plane'&&dist2(z,u)<(z.r+u.r*.3)**2)g.hurt(u,z.damage);
+      for(let u of underFire(s))if(u.kind!=='plane'&&dist2(z,u)<(z.r+u.r*.3)**2)g.hurt(u,z.damage);
     }
   }
 }
@@ -183,7 +195,7 @@ export function intercept(g,e,dt){
     e.leapAfter=s.time+(e.fly?3.7:4.95);e.cd=.99;e.roar=1.27;e.exposed=1.28;
     e.chargeCD=1.74;e.route=null;e.recoil=.32;
     g.event('blast',{x:e.x,z:e.z,r:v.r,style:e.fly?'sonic':'enemy'});
-    for(const u of [p,...s.allies]){
+    for(const u of underFire(s)){
       if(u.kind!=='plane'&&dist2(u,e)<(v.r+u.r*.26)**2)g.hurt(u,Math.ceil(e.damage*.91));
     }
   }
@@ -193,6 +205,7 @@ export function command(g,e,dt){
   if(e.wind>0||e.age<1||e.roar>0||e.vault)return;
   const hp=e.hp/e.maxHp,p=g.s.player,a=Math.atan2(p.x-e.x,p.z-e.z);
   g.event('warning');
+  if(e.kind==='ark'){arkVolley(g,e);return}
   if(e.kind==='queen'){
     if(g.s.foes.length<=38&&e.age<24){
       for(let side of [-1,1]){

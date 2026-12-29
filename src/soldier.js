@@ -1,10 +1,12 @@
 import {Shape,lit,child,matrix} from './geometry.js';
 import {drawGun} from './arms.js';
 import {delta} from './field.js';
+import {fit,palette} from './uniforms.js';
 const sides=[-1,1];
-const belt=0x583925,leather=0x2b2722,boots=0x242329,brass=0xc18640,red=0xd62219;
-export function buildSoldier(hero) {
-  const tunic=hero?0x999344:0x65775d,pants=hero?0x776434:0x565840,helm=hero?0x596335:0x5c6650;
+const belt=0x583925,leather=0x2b2722,boots=0x242329,brass=0xc18640;
+export function buildSoldier(hero,style=hero?'field':'base') {
+  const [tunic,pants,helm,cloth,glass]=palette(hero,style);
+  const red=hero&&style!=='field'?cloth:0xd62219;
   const s=new Shape(32),thigh=new Shape(),shin=new Shape(),scarf=new Shape();
   // Local waist, padded uniform, rolled hem, straps.
   s.lathe(tunic,[[-.2,0],[-.18,.324,.207],[-.03,.275,.171],[.275,.37,.226,.018],[.46,.342,.205,.047],[.55,.21,.17,.049],[.55,0]],10);
@@ -44,7 +46,7 @@ export function buildSoldier(hero) {
     s.box(brass,v*.167,.191,-.383,.065,.086,.015);
   }
   // Cowl and gas mask.
-  s.rod(hero?0x9c1115:0x4d5136,[0,.49,.04],[0,.639,.056],.256,.214,10);
+  s.rod(hero?cloth:0x4d5136,[0,.49,.04],[0,.639,.056],.256,.214,10);
   s.oval(hero?red:0x5b6446,0,.58,.031,.293,.094,.282,0,.075,.076);
   s.oval(hero?0x393331:0xba8353,0,.766,.091,.23,.258,.225,0,0,0,hero?1:0);
   if(hero){
@@ -53,7 +55,7 @@ export function buildSoldier(hero) {
       let a=[v*.092,.801,.267],b=[v*.114,.816,.361];
       s.rod(0x201b15,a,b,.095,.1,9);
       s.rod(brass,b,[v*.117,.817,.376],.094,.094,9);
-      s.rod(lit(0xffad19,1.55),[v*.116,.817,.376],[v*.12,.818,.392],.073,.074,9);
+      s.rod(lit(glass,1.55),[v*.116,.817,.376],[v*.12,.818,.392],.073,.074,9);
       s.oval(0xfff6c3,v*.109,.853,.392,.013,.024,.012,0,0,.3,0);
     }
     s.rod(leather,[0,.733,.28],[0,.655,.492],.076,.102,10);
@@ -63,13 +65,21 @@ export function buildSoldier(hero) {
   }else{
     s.box(0x513426,0,.755,.269,.205,.05,.038);
     s.oval(0xd09265,0,.71,.29,.05,.052,.043,0,0,0,0);
-    s.box(belt,0,.645,.271,.115,.027,.034);
+    if(style==='medic'){
+      for(const v of sides){
+        s.oval(0x613525,v*.169,.716,.075,.082,.154,.164,.23*v,0,0,0);
+        s.oval(0x382821,v*.075,.767,.301,.021,.026,.013,0,0,0,0);
+      }
+      for(let j=0;j<6;j++)s.oval(0x6c3920,.177+.034*(j%2),.774-.058*j,-.092-.052*j,.073,.084,.098,0,.74,.13,0);
+      s.box(0xaa4028,0,.659,.282,.078,.018,.018);
+    }else s.box(belt,0,.645,.271,.115,.027,.034);
   }
   // Steel helmet.
   s.lathe(helm,[[.828,0],[.832,.283,.303,.076],[.905,.261,.27,.073],[1.037,.211,.214,.067],[1.106,.112,.114,.067],[1.12,0]],hero?14:10);
   s.lathe(0x383c29,[[.809,.283,.306,.081],[.842,.293,.31,.083],[.854,.265,.283,.079]],12);
   s.star(0xf32916,0,.93,.35,.087,0,-.27);
   for(let v of sides)s.oval(0x3a3623,v*.255,.9,.073,.018,.019,.019,0,0,0,0);
+  fit(s,style,hero);
   thigh.rod(pants,[0,0,0],[0,-.432,.02],.151,.14,8);
   thigh.oval(pants,0,-.27,.019,.165,.226,.193,0,0,0,0);
   thigh.rod(0x5f512e,[0,-.38,.017],[0,-.456,.027],.141,.119,7);
@@ -78,12 +88,17 @@ export function buildSoldier(hero) {
   shin.box(leather,0,-.382,.062,.22,.143,.34,0,.066);
   shin.box(0x171619,0,-.455,.059,.235,.055,.368);
   shin.oval(boots,0,-.368,.162,.119,.074,.111,0,0,0,0);
-  scarf.face([-.119,.018,0],[.09,.045,0],[.078,.02,-.294],[-.059,-.028,-.271],0xff2c17,true);
+  scarf.face([-.119,.018,0],[.09,.045,0],[.078,.02,-.294],[-.059,-.028,-.271],cloth||0xff2c17,true);
   scarf.tri([-.119,.018,0],[-.059,-.028,-.271],[-.154,.043,-.32],red,true);
   return {body:s.build(.29),thigh:thigh.build(.18),shin:shin.build(.23),scarf:scarf.build()};
 }
 export function poseSoldier(put,libs,a,t,root,hero=false,fallen=false){
   let m=hero?libs.hero:libs.soldier;
+  const style=hero?a.skin:a.role;
+  if(style&&style!=='field'){
+    const key=(hero?'hero-':'unit-')+style;
+    m=libs[key]??=buildSoldier(hero,style);
+  }
   const jump=a.h>.04,stance=fallen?0:a.motion||0,phase=a.walk||0;
   let stride=Math.sin(phase)*stance,rec=(a.recoil||0)*7;
   let dy=fallen?0:.03*Math.abs(Math.sin(phase))*stance+Math.sin(4*t+a.id)*.006;
@@ -101,7 +116,7 @@ export function poseSoldier(put,libs,a,t,root,hero=false,fallen=false){
     put(m.thigh,hip);put(m.shin,knee);
   }
   const gun=child(upper,-.225,.363,.402-rec*.06,0,-.039-rec*.065+(a.pitch||0)*.24,.02,hero?1:.94);
-  drawGun(put,libs.guns[hero?a.form:'ally'],gun,rec*(a.form==='bite'?.41:.126)+.07*Math.sin(t*4)+(a.biting||0)*2.39,t,hero?libs.grafts:null);
+  drawGun(put,libs.guns[hero?a.form:a.role==='gunner'?'dp':'ally'],gun,rec*(a.form==='bite'?.41:.126)+.07*Math.sin(t*4)+(a.biting||0)*2.39,t,hero?libs.grafts:null);
   if(hero){
     // Each link takes its angle from the wind rather than inheriting all
     // previous rotations. This keeps the free end below the helmet in gusts.

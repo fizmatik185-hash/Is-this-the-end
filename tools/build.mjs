@@ -8,19 +8,20 @@ const debug=process.argv.includes('--debug'),dir=debug?'.work/test-build':'dist'
 await mkdir(dir,{recursive:true});await cp('public',dir,{recursive:true});
 await build({entryPoints:['src/entry.js'],outfile:dir+'/game.js',bundle:true,minify:!debug,target:'es2020',
   define:{__TEST__:String(debug),__VERSION__:JSON.stringify(release)},legalComments:'inline',charset:'utf8'});
-// Version 1 cached every URL even with a query string. Offer a stable
+// Previous editions cached every URL even with a query string. Offer a stable
 // edition link and distinct entry assets so returning players load the
 // correct interface on the first visit, without losing their save.
 if(!debug){
-  await rename(dir+'/game.js',dir+'/winter.js');
-  await rename(dir+'/game.css',dir+'/winter.css');
+  await rename(dir+'/game.js',dir+'/squad.js');
+  await rename(dir+'/game.css',dir+'/squad.css');
   await rename(dir+'/img/cover.webp',dir+'/img/winter.webp');
-  const html=(await readFile(dir+'/index.html','utf8')).replace('game.js','winter.js')
-    .replace('game.css','winter.css').replace('img/cover.webp','img/winter.webp');
+  const html=(await readFile(dir+'/index.html','utf8')).replace('game.js','squad.js')
+    .replace('game.css','squad.css').replace('img/cover.webp','img/winter.webp');
   await writeFile(dir+'/index.html',html);
   await writeFile(dir+'/winter.html',html);
-  const css=(await readFile(dir+'/winter.css','utf8')).replace('img/cover.webp','img/winter.webp');
-  await writeFile(dir+'/winter.css',css);
+  await writeFile(dir+'/squad.html',html);
+  const css=(await readFile(dir+'/squad.css','utf8')).replace('img/cover.webp','img/winter.webp');
+  await writeFile(dir+'/squad.css',css);
 }
 let files=['./'];
 const hash=createHash('sha256');
@@ -41,6 +42,12 @@ self.addEventListener("activate",e=>e.waitUntil((async()=>{
   await self.clients.claim();
   for(const k of await caches.keys())if(k.startsWith('eto-konets-')&&k!==cacheName)await caches.delete(k);
 })()));
+self.addEventListener("message",e=>{
+  if(e.data!=="offline-ready"||!e.ports[0])return;
+  e.waitUntil(caches.open(cacheName).then(async c=>{
+    if((await c.keys()).length>=files.length)e.ports[0].postMessage(${JSON.stringify(release)});
+  }));
+});
 self.addEventListener("fetch",e=>{
   let r=e.request;
   if(r.method!=="GET"||!r.url.startsWith(self.registration.scope)||r.headers.has('range'))return;
@@ -61,11 +68,11 @@ if(!debug&&process.argv.includes('--single')){
     let mime=mimes[extname(file)];if(mime){data[file.slice(2)]='data:'+mime+';base64,'+(await readFile(dir+'/'+file)).toString('base64')}
   }
   const inline=s=>s.replace(/(?:img|audio|fonts)\/[\w.-]+/g,n=>data[n]||n);
-  const js=(await readFile(dir+'/winter.js','utf8')).replace(/<\/script/gi,'<\\/script');
-  const inlineCSS=inline(await readFile(dir+'/winter.css','utf8'));
+  const js=(await readFile(dir+'/squad.js','utf8')).replace(/<\/script/gi,'<\\/script');
+  const inlineCSS=inline(await readFile(dir+'/squad.css','utf8'));
   let html=inline((await readFile(dir+'/index.html','utf8')).replace(/<link rel="preload"[^>]*>/,'').replace(/<meta property="og:image[^>]*>/g,'')).replace(/<link rel="manifest"[^>]*>/,'')
-    .replace('<link rel="stylesheet" href="winter.css">',()=>'<style>'+inlineCSS+'</style>');
-  function attach(source){return source.replace('<script src="winter.js" defer></script>',()=>'<script>window.LOCAL_ASSETS='+JSON.stringify(Object.fromEntries(Object.entries(data).filter(([k])=>k.endsWith('.ogg')||k.endsWith('.webp')&&!k.includes('winter'))))+';<\/script><script>'+js+'<\/script>')}
+    .replace('<link rel="stylesheet" href="squad.css">',()=>'<style>'+inlineCSS+'</style>');
+  function attach(source){return source.replace('<script src="squad.js" defer></script>',()=>'<script>window.LOCAL_ASSETS='+JSON.stringify(Object.fromEntries(Object.entries(data).filter(([k])=>k.endsWith('.ogg')||k.endsWith('.webp')&&!k.includes('winter'))))+';<\/script><script>'+js+'<\/script>')}
   await mkdir('delivery',{recursive:true});
   const notices=await Promise.all(files.filter(n=>n.endsWith('license.txt')).map(n=>readFile(dir+'/'+n,'utf8')));
   const license=notices.join('\n\n').replaceAll('&','&amp;').replaceAll('<','&lt;');

@@ -1,4 +1,7 @@
 const lines={
+  lock:'<path d="M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3"/>',
+  add:'<path d="M4 12H20M12 4V20"/>',
+  team:'<path d="M10 3h4v3l4 4h-12l4-4ZM8 11q0 6 4 6t4-6M4 22q2-5 8-5t8 5M1 17l3-2-2-6h3M23 17l-3-2 2-6h-3"/>',
   map:'<path d="M2 5l6-2 8 2 6-2v16l-6 2-8-2-6 2ZM8 3v16m8-14v16M3 15l4-5 5 3 7-5"/>',
   tower:'<circle cx="12" cy="9" r="2"/><path d="M8 21l4-10 4 10M10 18h4M8 5a6 6 0 000 8m8 0a6 6 0 000-8M5 2a10 10 0 000 14m14 0a10 10 0 000-14"/>',
   north:'<path stroke-width="2.6" d="M4 15l8-8 8 8M4 21l8-8 8 8"/>',

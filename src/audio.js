@@ -161,6 +161,10 @@ export class Sound {
         break;
       case 'pulse':this.tone(927,211,.52,.152,'triangle');this.noiseFX(2555,.307,.38);break;
       case 'burst':this.tone(343,81,.246,.12,'sawtooth');break;
+      case 'medal':this.tone(838,1507,.25,.11,'triangle');this.noiseFX(1710,.21,.28);break;
+      case 'comms':
+        if(this.limit('receive',2.2)){this.noiseFX(2850,.117,.31,0,'bandpass');this.tone(835,762,.11,.07,'square')}
+        break;
       case 'radio':
         this.noiseFX(3820,.25,.52,0,'bandpass');
         this.tone(1245,1190,.097,.121,'square',.048);

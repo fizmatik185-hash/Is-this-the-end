@@ -1,6 +1,11 @@
 import {chartUI,drawChart} from './chart.js';
 import {personalBest,savedRun} from './records.js';
 import {lanes,practice,rangeLoadout,resetLane,togglePart} from './range.js';
+import {profile,wallet,allowed,buy,medalsWon,anomalies,account} from './career.js';
+import {headquarters,section,ordersUI,geneUI} from './hq.js';
+import {missionsUI,replaceUI} from './briefing.js';
+import {beginSortie} from './sorties.js';
+import {toggleGene,resetGenes} from './mutations.js';
 import {Battle,STEP} from './game.js';
 import {View} from './view.js';
 import {Controls} from './input.js';
@@ -8,7 +13,7 @@ import {Sound} from './audio.js';
 import {Hud} from './hud.js';
 import {icon,texture} from './icons.js';
 import {elevation} from './field.js';
-import {calculate,prioritize,weapons,order} from './catalog.js';
+import {calculate,prioritize,weapons,order,ordinary} from './catalog.js';
 import {$,homeUI,fieldUI,pauseUI,confirmUI,endUI,upgradeUI,settingsUI,helpUI,archiveUI,assemblyUI,guide,ids,iconBtn} from './layout.js';
 
 const key='eto-konec-v1-';
@@ -21,10 +26,13 @@ function write(k,x){
     return true;
   }catch{return false}
 }
-const settings={style:'print',autoPick:false,quality:'auto',zoom:'mid',size:'mid',mute:false,music:true,shake:true,vibrate:true,numbers:true,...read('settings',{})};
+const settings={style:'print',autoPick:false,autoStats:false,quality:'auto',zoom:'mid',size:'mid',mute:false,music:true,shake:true,vibrate:true,numbers:true,...read('settings',{})};
 if(!['eco','normal','high','auto'].includes(settings.quality))settings.quality='auto';
 const score=personalBest(read('best',null));
 let saved=savedRun(read('run',null));
+const career=profile(read('career',null),score);
+let hq=null,fromBench=false,returnedDirect=false;
+if(saved?.tour&&saved.front?.rev===2)account({s:saved,career},true);
 const audio=new Sound(settings);
 let view=null,battle=null,hud=null,mode='home',sheet='',state='idle',turn=0,model='hero',spin=0,swipe=null,lastMove=0;
 let mapPage=0,direct=false,bench=null;
@@ -33,8 +41,24 @@ function installState(){
   const row=document.querySelector('.install-row');
   if(row)row.hidden=!installEvent;
   const status=$('offlineStatus');
-  if(status)status.textContent=window.LOCAL_ASSETS?'Автономный файл':
-    navigator.serviceWorker?.controller?'Доступно без сети':'';
+  if(!status)return;
+  if(window.LOCAL_ASSETS){status.textContent='Автономный файл';return}
+  if(!navigator.serviceWorker)return;
+  // The controller may still belong to an older build. Wait for confirmation
+  // from this release's active worker before promising offline play.
+  status.textContent='Подготовка к игре без сети';
+  const worker=navigator.serviceWorker.controller;
+  if(!worker)return;
+  try{
+    const channel=new MessageChannel();
+    const expire=setTimeout(()=>channel.port1.close(),3500);
+    channel.port1.onmessage=e=>{
+      clearTimeout(expire);channel.port1.close();
+      if(e.data===__VERSION__&&status.isConnected&&worker===navigator.serviceWorker.controller)
+        status.textContent='Доступно без сети';
+    };
+    worker.postMessage('offline-ready',[channel.port2]);
+  }catch{status.textContent=''}
 }
 window.addEventListener('beforeinstallprompt',e=>{installEvent=e;installState()});
 window.addEventListener('appinstalled',()=>{installEvent=null;installState()});
@@ -47,7 +71,7 @@ function androidBack(){
     watcher=new CloseWatcher();
     watcher.onclose=()=>{
       watcher=null;
-      if(mode==='archive'||sheet==='pause'||sheet==='dead'||sheet==='upgrade'){
+      if(mode==='hq'||mode==='archive'||sheet==='pause'||sheet==='dead'||sheet==='upgrade'){
         persist();home();
       }else if(sheet)close();
       else if(mode==='battle')pause();
@@ -74,7 +98,7 @@ texture();
 field.innerHTML=fieldUI();
 const input=new Controls(()=>mode==='battle'&&!sheet,()=>{
   let p=battle.s.player;
-  return view.project(p.x,elevation(p.x,p.z)+.98+p.h,p.z);
+  return view.project(p.x,elevation(p.x,p.z)+(p.ride?1.86:.98)+p.h,p.z);
 },()=>audio.unlock());
 function safeShow(){
   loading.innerHTML='<div class="panel compact"><h2>Нет WebGL 2</h2><p>Открой игру в свежем Chrome с аппаратным ускорением.</p><button class="minor" data-action="reload">Повторить</button><button class="minor" data-action="home">В меню</button></div>';
@@ -88,7 +112,9 @@ function prepare(){
 function persist(){
   if(!battle||mode!=='battle'||battle.s.range||battle.s.phase==='dead')return;
   const s=battle.s;
-  if(!write('run',s)&&!storageWarned){
+  account(battle,true);
+  const banked=write('career',career);
+  if((!write('run',s)||!banked)&&!storageWarned){
     storageWarned=true;hud.say('Сохранение недоступно','danger');
   }
   saved=s;saveTick=s.time;
@@ -100,11 +126,11 @@ function rememberForms(){
   if(score.forms.length>old)write('best',score);
 }
 function home(){
-  turn++;input.clear();bench=null;document.body.classList.remove('inspecting');state='idle';mode='home';sheet='';rolling=false;
+  turn++;input.clear();bench=null;hq=null;fromBench=false;swipe=null;document.body.classList.remove('inspecting');state='idle';mode='home';sheet='';rolling=false;
   display(front,true);display(field,false);display(modal,false);display(loading,false);display(canvas,false);display($('markers'),false);
   $('wound').style.opacity=0;
   audio.play(false);front.className='';androidBack();
-  front.innerHTML=homeUI(score,saved,settings);
+  front.innerHTML=homeUI(score,saved,settings,career);
   if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
     for(let i=0;i<38;i++){
       let b=document.createElement('i');
@@ -116,10 +142,11 @@ function home(){
 }
 function panel(name,html){
   if(sheet==='assembly'&&name!=='assembly')leaveBench();
-  input.clear(name==='upgrade');sheet=name;modal.innerHTML=html;display(modal,true);audio.play(false);
+  input.clear(name==='upgrade'||name==='orders');sheet=name;modal.innerHTML=html;display(modal,true);audio.play(false);
   document.activeElement?.blur();installState();androidBack();
 }
 function close(){
+  if(sheet==='genes'||sheet==='orders'){closeRadio();return}
   if(mode==='battle'){
     if(battle.s.phase==='dead')return;
     if(battle.s.range&&!battle.s.practiced&&sheet==='assembly'){home();return}
@@ -127,6 +154,62 @@ function close(){
     if(sheet==='pause'||(sheet==='map'||sheet==='assembly')&&direct)resume();
     else pause();
   }else {sheet='';display(modal,false);androidBack()}
+}
+function radio(){
+  if(!battle||mode!=='battle'||battle.s.phase==='dead'||battle.s.offering)return;
+  if(sheet==='orders'||sheet==='genes'){closeRadio();return}
+  if(sheet&&sheet!=='assembly')return;
+  fromBench=sheet==='assembly';returnedDirect=direct;
+  if(battle.s.range)panel('genes',geneUI(battle.s));
+  else{persist();panel('orders',ordersUI(battle.s))}
+}
+function closeRadio(){
+  if(fromBench){
+    fromBench=false;inspectGun();direct=returnedDirect;return;
+  }
+  resume();
+}
+function sampleMutation(id){
+  if(sheet!=='genes'||!battle.s.range)return;
+  const s=battle.s;
+  if(id==='tank')s.practiceTank=!s.practiceTank;
+  else if(id==='all'||id==='none'){
+    s.tour.genes=id==='all'?Object.keys(anomalies):[];resetGenes(s);
+  }else toggleGene(battle,id);
+  const top=modal.querySelector('.scroll').scrollTop;
+  resetLane(battle,s.range.lane);
+  modal.innerHTML=geneUI(s);modal.querySelector('.scroll').scrollTop=top;
+  if(s.practiced)savePractice(s);
+  view.start(s);hud.reset();frame(0,0);
+}
+function savePractice(s){write('range',{forms:s.forms,base:s.player.form,genes:s.tour.genes,tank:!!s.practiceTank})}
+function showHQ(tab='drill',key){
+  if(recovering||!prepare())return;
+  const previous=hq;
+  const oldTop=previous?.tab===tab?$('files').scrollTop:0;
+  const k=section(career,tab,key);
+  if(tab==='honors'){career.seen=medalsWon(career).map(m=>m.id);write('career',career)}
+  input.clear();audio.play(false);swipe=null;
+  mode='hq';sheet='';display(front,true);display(canvas,tab!=='genes');
+  display(modal,false);display(field,false);display($('markers'),false);
+  $('wound').style.opacity=0;
+  front.className='hq';front.innerHTML=headquarters(career,tab,k,saved);
+  hq={tab,k,skin:tab==='kit'?k:career.skin,role:tab==='team'?k:null};
+  if(tab!=='genes'){
+    const retain=previous?.tab===tab?spin:0;
+    wireModel($('figure'),'hero');spin=retain;
+  }
+  const list=$('files');list.scrollTop=oldTop;
+  const target=tab==='honors'&&key?list.querySelectorAll('.award-row')[0]:list.querySelector('.looking');
+  const reveal=()=>{
+    if(mode!=='hq'||!list.isConnected)return;
+    hq.rect=$('figure').getBoundingClientRect();
+    if(!previous||previous.tab!==tab){
+      const focus=tab==='honors'&&key?list.querySelector('[data-award="'+key+'"]'):target;
+      if(focus)focus.scrollIntoView({block:'nearest'});
+    }
+  };
+  reveal();document.fonts.ready.then(reveal);last=now();androidBack();requestFrame();
 }
 function pause(){
   if(mode!=='battle'||battle.s.phase==='dead'||battle.s.offering)return;
@@ -182,7 +265,7 @@ function configure(action,k){
       const {a,b,base}=bench.sample;
       rangeLoadout(battle,[a,b],base);
     }
-    s.practiced=true;write('range',{forms:s.forms,base:s.player.form});view.start(s);hud.reset();
+    s.practiced=true;savePractice(s);view.start(s);hud.reset();
     resume();return;
   }
   if(action==='strip')rangeLoadout(battle,['rifle'],'rifle');
@@ -193,13 +276,14 @@ function configure(action,k){
   if(action==='strip')$('components').scrollTop=0;
 }
 function resume(){
+  if(sheet==='genes'&&fromBench){closeRadio();return}
   if(recovering||!battle||battle.s.phase==='dead'||battle.s.offering)return;
   if(sheet==='assembly')leaveBench();
-  input.clear(sheet==='upgrade');display(modal,false);sheet='';audio.play(true);
+  input.clear(sheet==='upgrade'||sheet==='orders');display(modal,false);sheet='';audio.play(true);
   last=now();acc=0;androidBack();requestFrame();
 }
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-async function start(continuing=false,range=false){
+async function start(continuing=false,range=false,sortie=null){
   if(state==='loading'||recovering)return;
   state='loading';const token=++turn;
   display(loading,true);
@@ -207,11 +291,19 @@ async function start(continuing=false,range=false){
   await nextPaint();
   if(token!==turn)return;
   if(!prepare()){state='idle';return}
-  const g=new Battle(continuing?saved:null);
+  hq=null;fromBench=false;
+  const g=new Battle(continuing?saved:null,Date.now()>>>0,range?profile():career);
+  if(sortie)beginSortie(g,sortie);
+  view.outfit=career.skin;
+  g.s.player.skin=career.skin;
   if(range){
     const previous=range===true?read('range',null):typeof range==='object'?range:null;
     practice(g,typeof range==='string'?range:null);
-    if(previous)rangeLoadout(g,previous.forms,previous.base);
+    if(previous){
+      g.s.practiceTank=previous.tank===true;
+      rangeLoadout(g,previous.forms,previous.base);
+      if(Array.isArray(previous.genes))for(const id of new Set(previous.genes))toggleGene(g,id);
+    }
   }
   battle=g;
   field.classList.toggle('practicing',!!range);
@@ -240,6 +332,7 @@ function finish(){
   const isRecord=s.score>score.score;
   score.distance=Math.max(score.distance||0,Math.floor(s.front.best));
   score.score=Math.max(score.score,s.score);score.wave=Math.max(score.wave,s.wave);
+  account(battle,true);write('career',career);
   write('best',score);write('run',null);saved=null;
   panel('dead',endUI(s,score.score,isRecord));
 }
@@ -249,7 +342,7 @@ function frame(dt,real){
   while(acc>=STEP){
     battle.step(STEP,input.sample());
     acc-=STEP;
-    if(s.offering&&settings.autoPick&&s.phase!=='dead'&&battle.chooseAuto()){
+    if(s.offering&&(settings.autoPick||settings.autoStats&&ordinary(s))&&s.phase!=='dead'&&battle.chooseAuto()){
       rememberForms();persist();
     }
     if(s.offering||s.phase==='dead'){acc=0;break}
@@ -271,7 +364,7 @@ function loop(ms){
   if(document.hidden||recovering)return;
   // Keep a manual power-saving profile usable on high-refresh phones.
   // The 60 Hz simulation still samples both controls on each physics tick.
-  const preview=sheet==='assembly'||mode==='archive';
+  const preview=sheet==='assembly'||mode==='archive'||mode==='hq';
   const limited=settings.quality==='eco'||preview&&swipe==null&&ms-lastMove>1200;
   if((limited&&real<.030||settings.quality==='auto'&&real<.0103)&&
       (preview||mode==='battle'&&!sheet)){
@@ -283,6 +376,9 @@ function loop(ms){
   if(sheet==='assembly'&&bench){
     view.showcase(bench.base,ms*.001,spin,bench);
     requestFrame();
+  }else if(mode==='hq'&&hq&&hq.tab!=='genes'){
+    if(!swipe&&ms-lastMove>1530&&!matchMedia('(prefers-reduced-motion:reduce)').matches)spin+=dt*.257;
+    view.showcase('hero',ms*.001,spin,hq);requestFrame();
   }else if(mode==='archive'){
     if(!swipe&&ms-lastMove>1700&&!matchMedia('(prefers-reduced-motion:reduce)').matches)spin+=dt*.199;
     view.showcase(model,ms*.001,spin);requestFrame();
@@ -297,7 +393,7 @@ function galleryBounds(){
 }
 function archive(id='hero'){
   if(recovering||!prepare())return;
-  model=id;lastMove=now();spin=0;swipe=null;
+  view.outfit=career.skin;model=id;lastMove=now();spin=0;swipe=null;
   mode='archive';sheet='';display(front,true);display(canvas,true);display(modal,false);display(field,false);display($('markers'),false);
   front.className='archive';front.innerHTML=archiveUI(id,score.forms);
   wireModel($('dragModel'),id);
@@ -327,6 +423,7 @@ function rotate(j){archive(ids[(ids.indexOf(model)+j+ids.length)%ids.length])}
 function resize(){
   if(!view||recovering)return;
   view.resize();hud.resize();galleryBounds();
+  if(mode==='hq'&&hq)hq.rect=$('figure').getBoundingClientRect();
   if(sheet==='map')mapPage=drawChart(battle.s,mapPage)??0;
   if(sheet==='assembly'&&bench)bench.rect=$('benchDrag').getBoundingClientRect();
   else if(mode==='battle'&&sheet){
@@ -352,10 +449,31 @@ document.addEventListener('click',e=>{
   const [a,k,v]=target.dataset.action.split('/');
   if(a!=='pick'&&a!=='audio')audio.click();
   switch(a){
+    case 'sorties':panel('sorties',missionsUI());break;
+    case 'sortie':if(saved)panel('replace',replaceUI(k));else start(false,false,k);break;
+    case 'deploy':start(false,false,k);break;
+    case 'hq':showHQ(k,v);break;
+    case 'buy':
+      if(mode==='hq'&&buy(career,k)){
+        write('career',career);showHQ('drill');
+        document.querySelector('[data-action="buy/'+k+'"]').closest('.drill-row').classList.add('purchased');
+      }
+      break;
+    case 'equip':
+      if(mode!=='hq'||hq.k!==v||hq.tab!==k)break;
+      if(k==='team')career.partner=v;
+      if(k==='kit'&&allowed(career,'skin',v))career.skin=v;
+      write('career',career);showHQ(k,v);break;
+    case 'rangeGenes':case 'orders':radio();break;
+    case 'tryGene':start(false,{forms:['rifle','laser'],base:'laser',genes:[k]});break;
+    case 'gene':sampleMutation(k);break;
+    case 'command':
+      if(sheet==='orders'&&battle.order(k)){persist();resume()}
+      break;
     case 'start':start();break;
     case 'range':start(false,k||true);break;
     case 'retryBuild':
-      if(sheet==='dead')start(false,{forms:battle.s.forms,base:battle.s.player.form});
+      if(sheet==='dead')start(false,{forms:battle.s.forms,base:battle.s.player.form,genes:battle.s.tour.genes});
       break;
     case 'lane':switchLane();break;
     case 'testGun':case 'strip':case 'all':case 'attach':case 'detach':configure(a,k);break;
@@ -394,7 +512,17 @@ document.addEventListener('click',e=>{
       });break;
     case 'audio':settings.mute=!settings.mute;audio.click();apply();break;
     case 'set':settings[k]=v;apply(modal.querySelector('.scroll')?.scrollTop||0,k==='zoom'||k==='quality');break;
-    case 'toggle':settings[k]=!settings[k];audio.unlock();apply(modal.querySelector('.scroll')?.scrollTop||0);break;
+    case 'toggle':
+      settings[k]=!settings[k];
+      if(k==='autoStats'&&settings[k])settings.autoPick=false;
+      if(k==='autoPick'&&settings[k])settings.autoStats=false;
+      audio.unlock();apply(modal.querySelector('.scroll')?.scrollTop||0);break;
+    case 'quick':
+      if(sheet==='upgrade'&&!rolling&&ordinary(battle.s)&&battle.chooseAuto()){
+        settings.autoStats=true;apply();
+        rememberForms();persist();doEvents();resume();hud.say('Параметры на авто · Отключить в настройках','radio');
+      }
+      break;
     case 'roll':
       if(battle.reroll()){modal.innerHTML=upgradeUI(battle.s);persist()}
       break;
@@ -404,6 +532,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.repeat)return;
+  if(e.code==='KeyQ'&&mode==='battle'){radio();return}
   if(e.code==='KeyE'&&mode==='battle'){
     if(sheet==='assembly')close();else if(!sheet||sheet==='pause')inspectGun();
   }else if(e.code==='KeyM'&&mode==='battle'){
@@ -411,7 +540,7 @@ document.addEventListener('keydown',e=>{
   }else if(e.code==='Escape'||e.code==='KeyP'){
     if(e.code==='Escape'&&watcher)e.preventDefault();
     if(sheet==='upgrade')return;
-    if(sheet==='dead'||mode==='archive')home();else if(sheet)close();else pause();
+    if(sheet==='dead'||mode==='archive'||mode==='hq')home();else if(sheet)close();else pause();
   }else if(sheet==='upgrade'&&/^Digit[123]$/.test(e.code))choose(Number(e.key)-1);
   else if(mode==='archive'&&['ArrowRight','ArrowLeft'].includes(e.code))rotate(e.code==='ArrowLeft'?-1:1);
   else if(e.code==='Enter'&&mode==='home'&&!sheet&&e.target===document.body){audio.click();start(!!saved)}
@@ -424,7 +553,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     input.clear();persist();if(!sheet)pause();audio.sync();
   }else{
-    last=now();if(mode==='archive'||mode==='battle'&&(!sheet||sheet==='assembly'))requestFrame();
+    last=now();if(mode==='archive'||mode==='hq'||mode==='battle'&&(!sheet||sheet==='assembly'))requestFrame();
   }
 });
 canvas.addEventListener('webglcontextlost',e=>{
@@ -453,7 +582,7 @@ if(!__TEST__&&'serviceWorker' in navigator&&location.protocol!=='file:'&&!window
   if(document.readyState==='complete')offline();else window.addEventListener('load',offline);
 }
 if(__TEST__){
-  window.qa={get view(){return view},get battle(){return battle},get hud(){return hud},get input(){return input},
+  window.qa={get career(){return career},get view(){return view},get battle(){return battle},get hud(){return hud},get input(){return input},
     get sheet(){return sheet},get mode(){return mode},get sound(){return audio},get settings(){return settings},
     frame,pause,resume,panel,persist,archive,choose,refresh(){battle.stats=calculate(battle.s.player,battle.s.forms);view.focus(battle.s,0,true);frame(0,0)}};
 }

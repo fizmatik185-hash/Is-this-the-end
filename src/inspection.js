@@ -10,7 +10,7 @@ import {TAU,randomSource} from './field.js';
 // Orthographic projection keeps the comparisons stable through a full turn.
 // Width, height, aim height, pedestal radius.
 const framing={
-  hero:[3.87,3.25,1.012,1.38],beetle:[2.98,1.99,.54,1.28],skitter:[2.38,1.64,.46,1.01],
+  ark:[10.84,8.82,2.32,3.14],hero:[3.87,3.25,1.012,1.38],beetle:[2.98,1.99,.54,1.28],skitter:[2.38,1.64,.46,1.01],
   spitter:[3.31,2.21,.57,1.52],wing:[3.73,4.3,1.654,1.52],demon:[3.24,3.38,1.16,1.23],
   titan:[4.42,4.72,1.661,1.71],horror:[5.25,5.34,2.096,2.03],queen:[7.6,4.97,1.423,3.18],
   herald:[8.21,7.39,2.808,2.73],boss:[6.87,7.61,2.713,2.62]
@@ -113,6 +113,6 @@ export function inspect(v,id,t,spin,assembly){
     }
   }else if(foe){
     poseMonster(put,libs,{kind:id,walk:t*4,id:1,motion:.07,wind,maxWind:.41,recoil:attack*.194,exposed:dt<1.41||t%4.4>2.9?1:0},t,root);
-  }else poseSoldier(put,libs,{form:'rifle',h:0,walk:0,id:1,a,dir:a,recoil:.138*recoil},t,root,true);
+  }else poseSoldier(put,libs,{form:'rifle',skin:assembly?.skin||v.outfit,role:assembly?.role,h:0,walk:0,id:1,a,dir:a,recoil:.138*recoil},t,root,!assembly?.role);
   b.end();v.renderer.render(scene,view);
 }

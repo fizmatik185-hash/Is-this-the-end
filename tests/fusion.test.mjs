@@ -149,6 +149,8 @@ test('bone rain aims beyond a bunker and hits with a delay. The rifle cannot do 
   for(const forms of [[],['mortar']]){
     const g=lab('rifle',forms),p=g.s.player;
     p.x=o.x;p.z=o.z-3.2;
+    // The teleport must not wake the garrison in this single-weapon test.
+    g.s.front.wakeX=p.x;g.s.front.wakeZ=p.z;
     const e=dummy(g,o.z+3.2,o.x);
     run(g);
     assert.equal(p.target,forms.length?e.id:-1);
