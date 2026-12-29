@@ -2,9 +2,9 @@ import * as T from 'three';
 
 // Keep depth-correct solid geometry. Each large static mesh owns an index list of the
 // visible parts of its smaller cells. Refresh it only after the camera moves 1.5 m.
-const lightDirection=new T.Vector3(-19,19,-13).normalize(),fillDirection=new T.Vector3(-4,5,7).normalize();
-const light=new T.Color(0xffdda9).multiplyScalar(3.52/Math.PI),sky=new T.Color(0xc9d9ff).multiplyScalar(1.55/Math.PI),
-  soil=new T.Color(0xb78981).multiplyScalar(1.55/Math.PI),fill=new T.Color(0x9ec5ff).multiplyScalar(.77/Math.PI);
+import {LIGHTS,SUN,FILL} from './surface.js';
+const lightDirection=new T.Vector3(...SUN).normalize(),fillDirection=new T.Vector3(...FILL).normalize();
+const [light,sky,soil,fill]=LIGHTS.map(c=>c.clone().multiplyScalar(1/Math.PI));
 
 function lowColor(g){
   const normals=g.attributes.normal.array,colors=g.attributes.color.array;
@@ -20,9 +20,13 @@ function lowColor(g){
       data[j+2]=Math.min(65535,tone.b*colors[j+2]+.5);
     }
   }
-  return new T.Uint16BufferAttribute(data,3,true);
+  return data;
 }
-function joinCells(chunks,material,cheap){
+export function packSector(groups){
+  if(!groups.size)return null;
+  const chunks=[...groups.values()].filter(shape=>shape.points.length).map(shape=>({shape}));
+  groups.clear();
+  if(!chunks.length)return null;
   let total=chunks.reduce((a,b)=>a+b.shape.points.length,0);
   const positions=new Float32Array(total),rgb=new Uint16Array(total);
   const g=new T.BufferGeometry();
@@ -43,6 +47,17 @@ function joinCells(chunks,material,cheap){
   const low=lowColor(g);
   const packed=new Int8Array(normals.length);
   for(let i=0;i<normals.length;i++)packed[i]=Math.round(normals[i]*127);
+  return {positions,rgb,low,packed,chunks,bounds:g.boundingSphere};
+}
+export function mountSector(scene,data,material,cheap){
+  if(!data)return [];
+  const {positions,packed,low,rgb,chunks}=data;
+  const total=positions.length;
+  for(const c of chunks)c.box=new T.Box3().copy(c.box);
+  const g=new T.BufferGeometry();
+  g.boundingSphere=new T.Sphere().copy(data.bounds);
+  g.setAttribute('position',new T.BufferAttribute(positions,3));
+  g.setAttribute('color',new T.BufferAttribute(rgb,3,true));
   g.setAttribute('normal',new T.BufferAttribute(packed,3,true));
   const index=new T.BufferAttribute(total/3>65535?new Uint32Array(total/3):new Uint16Array(total/3),1);
   index.setUsage(T.DynamicDrawUsage);g.setIndex(index);g.setDrawRange(0,0);
@@ -51,12 +66,14 @@ function joinCells(chunks,material,cheap){
   // Both layouts share their position and index buffers, even after a quality switch.
   const baked=new T.BufferGeometry();
   baked.setAttribute('position',g.attributes.position);
-  baked.setAttribute('color',low);
+  baked.setAttribute('color',new T.BufferAttribute(low,3,true));
   baked.setIndex(index);baked.boundingSphere=g.boundingSphere;
   const mesh=new T.Mesh(g,material);
   mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;
   const bounds=g.boundingSphere.clone();bounds.radius+=2;
-  return {mesh,bounds,update(cam,frustum,eco){
+  scene.add(mesh);
+  const release=()=>{g.dispose();baked.dispose()};
+  return [{mesh,bounds,release,dispose(){mesh.removeFromParent();release()},update(cam,frustum,eco){
     if(!frustum.intersectsSphere(bounds)){mesh.visible=false;return}
     const target=eco?cheap:material;
     if(mesh.material!==target){
@@ -82,25 +99,5 @@ function joinCells(chunks,material,cheap){
       mesh.geometry.setDrawRange(0,count);
       index.clearUpdateRanges();index.addUpdateRange(0,count);index.needsUpdate=true;
     }
-  }};
-}
-export function groupScene(scene,groups,material){
-  const sets=new Map(),cheap=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
-  for(let [key,shape] of groups){
-    let x=Math.round(key/200),z=key-x*200,id=100*Math.floor(x/3)+Math.floor(z/3);
-    if(!sets.has(id))sets.set(id,[]);
-    sets.get(id).push({shape});
-  }
-  groups.clear();
-  const parts=[];
-  for(let v of sets.values()){
-    let part=joinCells(v,material,cheap);
-    scene.add(part.mesh);parts.push(part);
-  }
-  let last=new T.Vector3(999,999,999),level='',aspect=0;
-  return {parts,update(camera,frustum,quality){
-    if(last.distanceToSquared(camera.position)<2.16&&level===quality&&aspect===camera.aspect)return;
-    last.copy(camera.position);level=quality;aspect=camera.aspect;
-    for(const part of parts)part.update(camera.position,frustum,quality==='eco');
-  }};
+  }}];
 }

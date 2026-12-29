@@ -135,7 +135,7 @@ export class Batch {
     m.frustumCulled=false;m.count=0;
     m.instanceMatrix.setUsage(T.DynamicDrawUsage);m.setColorAt(0,this.temp.set(0xffffff));
     m.instanceColor.setUsage(T.DynamicDrawUsage);
-    m.castShadow=material===this.mat;m.receiveShadow=material===this.mat;
+    m.castShadow=m.receiveShadow=material===this.mat||!!material.userData.lead;
     this.scene.add(m);
     return m;
   }

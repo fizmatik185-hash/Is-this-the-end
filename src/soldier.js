@@ -101,12 +101,19 @@ export function poseSoldier(put,libs,a,t,root,hero=false,fallen=false){
     put(m.thigh,hip);put(m.shin,knee);
   }
   const gun=child(upper,-.225,.363,.402-rec*.06,0,-.039-rec*.065+(a.pitch||0)*.24,.02,hero?1:.94);
-  drawGun(put,libs.guns[hero?a.form:'ally'],gun,rec*(a.form==='bite'?.41:.16)+.07*Math.sin(t*4));
+  drawGun(put,libs.guns[hero?a.form:'ally'],gun,rec*(a.form==='bite'?.41:.126)+.07*Math.sin(t*4)+(a.biting||0)*2.39,t,hero?libs.grafts:null);
   if(hero){
-    let r=child(upper,.118,.578,-.165,.88,.16,.21);
-    for(let j=0;j<4;j++){
-      r=child(r,0,0,j?-.265:0,Math.sin(t*4-j*.85)*.26-.092,Math.cos(t*6-j)*.28-.102,.15*Math.sin(t*4+j),j===3?.8:1);
+    // Each link takes its angle from the wind rather than inheriting all
+    // previous rotations. This keeps the free end below the helmet in gusts.
+    let x=.118,y=.595,z=-.192;
+    for(let j=0;j<6;j++){
+      const w=t*5.71-j*.992;
+      const yaw=.27+.174*Math.sin(t*1.7)+.245*Math.sin(w*.751)-.13*stance;
+      const pitch=(j===0?.246:-.246+.11*stance)+.26*Math.cos(w);
+      const rise=.293*Math.sin(pitch),length=.269*Math.cos(pitch);
+      const r=child(upper,x,y,z,yaw,pitch,.413+.376*Math.sin(w),1.57-.095*j,1,1.085);
       put(m.scarf,r);
+      x-=length*Math.sin(yaw);y+=rise;z-=length*Math.cos(yaw);
     }
   }
 }

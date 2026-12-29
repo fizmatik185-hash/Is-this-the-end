@@ -1,4 +1,5 @@
 import {Shape,lit,matrix} from './geometry.js';
+import {specialBarrel} from './grafts.js';
 import {order,weapons} from './catalog.js';
 const ivory=0xf6d39e,rust=0x803a29,iron=0x292533,black=0x1c191e,copper=0xb27840;
 const sides=[-1,1];
@@ -41,6 +42,8 @@ export function buildWeapon(id){
     for(const v of sides)s.horn(ivory,[[0,.048+rr,z,.046],[v*rr,.02+rr*.82,z-.022,.04],[v*(rr+.024),.006,z,.031],[v*rr*.76,-rr*.75,z+.027,.02],[v*.029,-rr-.04,z+.094,0]],5);
     s.horn(ivory,[[0,.022+rr,z,.055],[0,.067+rr,z-.048,.043],[0,.107+rr,z-.16,0]],5);
   }
+  const special=specialBarrel(s,id,glow);
+  if(special)return {core:s.build(.18),...special};
   let jawZ=.838,length=1.28,wide=id==='bite'?1.58:1;
   if(energy){
     const tube=id==='cannon'?.158:id==='laser'?.065:.11;
@@ -129,11 +132,16 @@ export function buildWeapon(id){
   return {core:s.build(.18),top:top.points.length?top.build():null,bottom:bottom.points.length?bottom.build():null,jawZ,length};
 }
 export const armory=()=>Object.fromEntries([...order,'ally'].map(n=>[n,buildWeapon(n)]));
-export function drawGun(put,weap,root,open=0){
+export function drawGun(put,weap,root,open=0,t=0,modules=null){
   put(weap.core,root);
-  if(weap.top){
-    const q=.06+open;
-    put(weap.top,root.clone().multiply(matrix(0,0,weap.jawZ,0,-q)));
-    put(weap.bottom,root.clone().multiply(matrix(0,0,weap.jawZ,0,q)));
+  if(modules?.visible)put(modules.geo,root);
+  if(weap.rotor)put(weap.rotor,root.clone().multiply(matrix(0,0,1.243,0,t*11.5+open*5)));
+  const graft=modules?.fangs,mouth=graft?modules.bite:weap;
+  if(mouth.top){
+    const q=(graft?.239:.06)+open;
+    const z=graft?weap.length-.279:weap.jawZ;
+    const scale=graft?.86:1;
+    put(mouth.top,root.clone().multiply(matrix(0,graft?.091:0,z,0,-q,0,scale)));
+    put(mouth.bottom,root.clone().multiply(matrix(0,graft?-.091:0,z,0,q,0,scale)));
   }
 }

@@ -1,12 +1,17 @@
 import * as T from 'three';
 import {matrix,child,Batch,lit} from './geometry.js';
 import {buildSoldier,poseSoldier} from './soldier.js';
-import {armory,drawGun} from './arms.js';
+import {inspectScene,inspect} from './inspection.js';
+import {armory} from './arms.js';
+import {modules} from './grafts.js';
 import {buildMonsters,poseMonster} from './monsters.js';
 import {tank,plane,poseVehicle} from './vehicles.js';
 import {makeTerrain} from './terrain.js';
 import {Effects} from './effects.js';
-import {elevation,mix,sq} from './field.js';
+import {elevation,mix,sq,smooth,bound} from './field.js';
+import {makeLook,printShader,SUN,LIGHTS,FILL,heatAt} from './surface.js';
+import {isChief,getBand,indexAt,recordOf} from './front.js';
+const fogColors=[0xbed2cf,0x8999ae,0xd98a67,0xc34632,0x4f99ac].map(hex=>new T.Color(hex));
 
 const V=T.Vector3;
 function material(){
@@ -18,17 +23,33 @@ function material(){
   m.customProgramCacheKey=()=> 'limbs-1';
   return m;
 }
+// Large enemies and props can cross the camera ray to the soldier. Reserve
+// a shallow depth interval for his actual animated meshes, without moving
+// his shadow, changing screen coordinates or paying for a second render.
+function soldierMaterial(look){
+  const m=printShader(material(),look,true);
+  const prepare=m.onBeforeCompile;
+  m.onBeforeCompile=shader=>{
+    prepare(shader);
+    const key='#include <project_vertex>';
+    shader.vertexShader=shader.vertexShader.replace(key,key+
+      '\n gl_Position.z+=projectionMatrix[3][2]*3.74/max(.1,gl_Position.w-3.74);\n');
+  };
+  m.customProgramCacheKey=()=> 'winter-lead-1';
+  m.userData.lead=true;
+  return m;
+}
 export function models(){
   return {material:material(),hero:buildSoldier(true),soldier:buildSoldier(false),guns:armory(),foes:buildMonsters(),tank:tank(),plane:plane()};
 }
 function lights(scene,shadow){
-  const sky=new T.HemisphereLight(0xc9d9ff,0xb78981,1.55);
-  const key=new T.DirectionalLight(0xffdda9,3.52);key.position.set(7,12,-9);key.castShadow=shadow;
+  const sky=new T.HemisphereLight(LIGHTS[1],LIGHTS[2],1);
+  const key=new T.DirectionalLight(LIGHTS[0],1);key.position.set(...SUN);key.castShadow=shadow;
   key.shadow.mapSize.set(1024,1024);
   Object.assign(key.shadow.camera,{left:-18,right:18,bottom:-18,top:18,near:1,far:82});
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.bias=-.00042;key.shadow.normalBias=.034;key.shadow.radius=1.56;
-  const fill=new T.DirectionalLight(0x9ec5ff,.77);fill.position.set(-4,5,7);
+  const fill=new T.DirectionalLight(LIGHTS[3],1);fill.position.set(...FILL);
   scene.add(sky,key,key.target,fill);
   return {key,sky,fill};
 }
@@ -40,7 +61,9 @@ export class View {
     this.renderer.setClearColor(0x8d6857);
     this.renderer.shadowMap.type=T.BasicShadowMap;
     this.frustum=new T.Frustum();this.boundsSphere=new T.Sphere();this.clipMat=new T.Matrix4();this.iter=0;
-    this.libs=models();
+    this.libs=models();this.libs.grafts=modules(this.libs.guns);this.look=makeLook();
+    printShader(this.libs.material,this.look,true);
+    this.lead=soldierMaterial(this.look);
     this.scene=new T.Scene();
     this.scene.fog=new T.Fog(0xc59572,20,50);
     this.camera=new T.PerspectiveCamera(43,1,.3,96);
@@ -48,13 +71,24 @@ export class View {
     this.fx=new Effects(this);
     this.lights=lights(this.scene,true);
     this.cx=this.cz=this.cy=0;this.autoLevel='normal';this.scale=1;this.avg=0;this.frames=0;
-    this.setupShowcase();
     this.resetQuality();
     this.terrain=null;this.gameCreated=false;
   }
+  releaseBuffers(){
+    // A restored WebGL context has a new owner for every GPU handle. Remove
+    // Three's old disposal listeners now, including the hidden quality variant.
+    // Typed arrays remain available for the first frame after restoration.
+    for(const part of this.terrain?.groups3D.parts||[])part.release();
+    for(const scene of [this.scene,this.demo]){
+      scene?.traverse(o=>{
+        o.geometry?.dispose();
+        if(o.isInstancedMesh)o.dispose();
+      });
+    }
+  }
   buildWorld(){
     if(this.terrain)return;
-    this.terrain=makeTerrain(this.scene,this.libs);
+    this.terrain=makeTerrain(this.scene,this.libs,this.look);
   }
   resize(){
     const w=this.w=window.innerWidth,h=this.h=window.innerHeight;
@@ -63,12 +97,15 @@ export class View {
     const sw=Math.floor(w*ratio),sh=Math.floor(h*ratio);
     if(this.canvas.width!==sw||this.canvas.height!==sh)this.renderer.setSize(sw,sh,false);
     this.camera.aspect=w/h;
-    this.distance=18.95*(this.settings.zoom==='close'?.823:this.settings.zoom==='far'?1.214:1)*Math.max(1,Math.min(1.74,.824/this.camera.aspect));
+    this.baseDistance=17.7*(this.settings.zoom==='close'?.823:this.settings.zoom==='far'?1.214:1)*Math.max(1,Math.min(1.74,.79/this.camera.aspect));
     this.camera.fov=43;this.camera.updateProjectionMatrix();
+    this.frameDistance(this.baseDistance);
+  }
+  frameDistance(distance){
+    this.distance=distance;
     this.radiusX=this.distance*this.camera.aspect*.48;
-    this.radiusZ=this.distance*.62;
-    this.scene.fog.near=this.distance+1.45;this.scene.fog.far=this.distance+17.64;
-    this.demoCamera.aspect=w/h;this.demoCamera.updateProjectionMatrix();
+    this.radiusZ=this.distance*.69;
+    this.scene.fog.near=this.distance+.4;this.scene.fog.far=this.distance+16.73;
   }
   resetQuality(){
     this.level=this.settings.quality==='auto'?this.autoLevel:this.settings.quality;
@@ -102,22 +139,41 @@ export class View {
   focus(s,dt,instant=false){
     let p=s.player;
     let ease=instant?1:1-Math.exp(-dt*8.4);
-    let lead=p.trigger?.44:.24;
-    this.cx=mix(this.cx,p.x+Math.sin(p.a)*lead,ease);
-    this.cz=mix(this.cz,p.z+Math.cos(p.a)*lead-.48,ease);
-    this.cy=mix(this.cy,elevation(p.x,p.z)*.47+.47+p.h*.16,ease);
+    let lead=p.trigger?.58:.31;
+    const boss=s.foes.find(e=>isChief(e.kind)&&!e.dead);
+    // Widen the framing for a boss, preserving the sticks' north-up axes.
+    // Bias along the line of fire just enough to see an airborne hit tell.
+    const aspect=this.camera.aspect,base=this.baseDistance;
+    const bx=boss?boss.x-p.x:0,bz=boss?boss.z-p.z:0;
+    const focus=boss?1-smooth(15.5,25.5,Math.hypot(bx,bz)):0;
+    // The bottom of a perspective view covers less ground than the top.
+    // Bias toward the closer edge and leave room for the boss health strip.
+    const padding=Math.max(Math.abs(bx)*2.18/aspect,bz*1.64+5,-bz*1.29+5);
+    const want=bound(padding,base*(aspect<.84?1.13:1.192),Math.min(44,base*1.44));
+    const dist=mix(base,want,focus);
+    if(Math.abs(dist-this.distance)>.022||instant){
+      this.frameDistance(mix(this.distance,dist,instant?1:1-Math.exp(-dt*2.96)));
+    }
+    const limitX=Math.min(4.94,dist*aspect*.178);
+    const a=bound(bx*.431,-limitX,limitX);
+    const b=bound(bz*(bz>0?.562:.416)-.241-(boss?.fly||0)*.315,-dist*.169,dist*.248);
+    const dx=mix(Math.sin(p.a)*lead,a,focus);
+    const dz=mix(Math.cos(p.a)*lead-1.19,b,focus);
+    this.cx=mix(this.cx,p.x+dx,ease);
+    this.cz=mix(this.cz,p.z+dz,ease);
+    this.cy=mix(this.cy,elevation(p.x,p.z)*.47+.47+p.h*.16+.65*focus,ease);
     let f=this.fx.shake;this.fx.shake=Math.max(0,f-dt*.85);
     if(this.settings.shake===false)f=0;
     const x=this.cx+(Math.random()-.5)*f*2,z=this.cz+(Math.random()-.5)*f*2;
-    this.camera.position.set(x,this.cy+this.distance*.798,z+this.distance*.6027);
+    this.camera.position.set(x,this.cy+this.distance*.751,z+this.distance*.66);
     this.camera.lookAt(x,this.cy,z);this.camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.clipMat.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
     const sun=this.lights.key;
-    sun.position.set(Math.round(x*3)/3-19,19,Math.round(z*3)/3-13);
+    sun.position.set(Math.round(x*3)/3+SUN[0],SUN[1],Math.round(z*3)/3+SUN[2]);
     sun.target.position.set(Math.round(x*3)/3,0,Math.round(z*3)/3);
   }
   start(s){
-    this.buildWorld();this.fx.parts.length=0;this.fx.shake=0;this.focus(s,0,true);
+    this.buildWorld();this.fx.reset();this.fx.tune(s);this.focus(s,0,true);
     this.gameCreated=true;
   }
   project(x,y,z){
@@ -127,12 +183,12 @@ export class View {
   showActor(e,t,ally=false,hero=false){
     const batch=this.batch,libs=this.libs,fx=this.fx;
     this.boundsSphere.center.set(e.x,(e.h||0)+.91,e.z);
-    this.boundsSphere.radius=e.kind==='tank'||e.kind==='plane'?3.6:e.r>1?4.2:2.06;
+    this.boundsSphere.radius=e.kind==='tank'||e.kind==='plane'?3.6:isChief(e.kind)?4.7:2.56;
     if(!this.frustum.intersectsSphere(this.boundsSphere))return;
-    let floor=elevation(e.x,e.z),size=e.size||1;
+    let floor=elevation(e.x,e.z),size=hero?1.119:e.size||1;
     const pos=matrix(e.x,floor+(e.h||0),e.z,e.a,0,0,size);
-    const glow=e.flash>.038?lit(0xffcfba,2.04):e.elite?lit(0xffb688,1.56):0xffffff;
-    const put=(geo,m)=>batch.put(geo,m,glow);
+    const glow=e.flash>.038?lit(0xffcfba,2.04):e.chill>0?lit(0x8fd5ff,2.54):e.corrosion>0?lit(0x97ff72,1.64):e.elite?lit(0xffb688,1.56):hero?lit(0xffedc3,1.65):0xffffff;
+    const put=(geo,m)=>batch.put(geo,m,glow,hero?this.lead:this.libs.material);
     if(hero||e.kind==='soldier'){
       fx.shadow(e.x,e.z,.646,.693,e.a);
       poseSoldier(put,libs,e,t,pos,hero);
@@ -146,13 +202,46 @@ export class View {
       if(e.burn>0)fx.fire(e.x,e.z,e.h+.521,e.r*1.61,t+e.id,false);
     }
   }
+  airCover(a,t){
+    if(!a?.pass)return;
+    const dir=a.pass===1?1:-1,age=a.age-.25-(a.pass-1)*2.9;
+    const x=a.from+dir*(age-.94)*17.45,z=a.line+.9*age;
+    if(age>2.7||!this.near(x,z,5))return;
+    const h=4.22+Math.max(0,age-1)*1.22;
+    const root=matrix(x,h,z,dir*1.519,0,-dir*.19,1.114);
+    this.fx.shadow(x+1.74,z+1.29,2.86,1.92,dir*1.519,0x111423);
+    poseVehicle((g,m)=>this.batch.put(g,m),this.libs,{kind:'plane',id:76},t,root);
+    this.fx.glow(new V(x-dir*1.86,h,z),.73,0xff7616);
+    if(this.detail)for(let side of [-1,1]){
+      const tip=new V(2.28*side,0,.184).applyMatrix4(child(root,0,0,0,0,0,.302*Math.sin(t*1.3+76)));
+      this.fx.line(tip,tip.clone().add(new V(-dir*3,-.067,-.13)),.026,0xb8e2e8);
+    }
+  }
+  fallen(s,t){
+    const j=indexAt(s.player.z);
+    for(let i=Math.max(1,j-1);i<=j+1;i++){
+      const record=recordOf(s,i);
+      if(!s.front.records[i])continue;
+      for(const a of getBand(i).guards){
+        if(record[a.key]!==0||!this.near(a.x,a.z,2)||a.kind!=='soldier'||s.corpses.some(c=>c.key===a.key))continue;
+        const root=matrix(a.x,elevation(a.x,a.z)+.173,a.z,a.x*1.777,1.526,.24);
+        poseSoldier((g,m)=>this.batch.put(g,m,0x999999),this.libs,{...a,h:0,a:a.dir,id:1},t,root,false,true);
+        this.fx.shadow(a.x,a.z,.76,1.07,0,0x611b15);
+      }
+    }
+  }
   render(s,dt){
     this.focus(s,dt);
     const p=s.player,t=s.time,fx=this.fx;
-    this.terrain.floor.userData.focus(this.cx,this.cz,this.radiusX*1.38+1.6,this.radiusZ*1.31+2.1);
-    this.terrain.groups3D.update(this.camera,this.frustum,this.level);
+    fx.tune(s);
+    this.look.strength.value=this.settings.print??(this.settings.style==='light'?0:1.13);
+    const d=-this.cz,heat=this.look.heat.value=heatAt(this.cz);
+    this.scene.fog.color.copy(fogColors[0]).lerp(fogColors[1],smooth(32,74,d)).lerp(fogColors[2],smooth(75,120,d)).lerp(fogColors[3],smooth(116,195,d)).lerp(fogColors[4],smooth(188,224,d)*(1-heat));
+    this.lights.key.color.copy(LIGHTS[0]);this.lights.key.color.g*=1-.46*heat;this.lights.key.color.b*=1-.43*heat;
+    this.terrain.update(this);
     if(this.level==='normal'&&(this.iter++%2===0||dt===0))this.renderer.shadowMap.needsUpdate=true;
     this.batch.start();
+    this.fallen(s,t);
     for(let c of s.corpses){
       if(!this.near(c.x,c.z))continue;
       const root=matrix(c.x,elevation(c.x,c.z)+.103,c.z,c.a,.09,0,c.size);
@@ -165,52 +254,17 @@ export class View {
     }
     for(let e of s.allies)if(this.near(e.x,e.z,5))this.showActor(e,t,true);
     for(let e of s.foes)if(this.near(e.x,e.z,3.54))this.showActor(e,t);
+    this.libs.grafts.configure(p.form,s.forms);
     this.showActor(p,t,true,true);
+    this.airCover(s.front.air,t);
     fx.ground('hoop',p.x,p.z,.809,0xffe8a2,.169);
     if(p.invul>.02)fx.ground('hoop',p.x,p.z,.948,0x82f6ff,.251);
     fx.world(s,dt);
     this.batch.end();
     this.renderer.render(this.scene,this.camera);
   }
-  setupShowcase(){
-    this.demo=new T.Scene();
-    this.demo.background=new T.Color(0x20201e);
-    const mat=material();this.demoBatch=new Batch(this.demo,mat);
-    this.demoCamera=new T.PerspectiveCamera(31,1,.08,80);
-    let k=lights(this.demo,false);k.key.position.set(-5,7,6);k.fill.position.set(-1,4,-6);k.fill.intensity=2.431;
-    this.demo.add(new T.AmbientLight(0xffede0,.424));
-    const floor=new T.Mesh(new T.CylinderGeometry(1.53,1.61,.164,48),new T.MeshLambertMaterial({color:0x49473d}));
-    floor.position.y=-.084;
-    const trim=new T.Mesh(new T.TorusGeometry(1.397,.013,5,60),new T.MeshBasicMaterial({color:0xb69856}));
-    trim.rotation.x=Math.PI/2;trim.position.y=.006;
-    this.demo.add(floor,trim);
-    this.pedestal=[floor,trim];
-  }
-  showcase(id,t,spin=0,zoom=1){
-    const scene=this.demo,b=this.demoBatch,libs=this.libs,gun=libs.guns[id],foe=libs.foes[id];
-    const put=(g,m)=>b.put(g,m);
-    const view=this.demoCamera,ratio=this.w/this.h;
-    const big=id==='boss',bug=!!foe?.jaw,fly=!!foe?.wing,titan=id==='titan',large=id==='horror';
-    const narrow=ratio<=1;
-    const windowRect=this.galleryRect||{top:this.h*.12,bottom:this.h*.576};
-    const areaW=this.w*(narrow?.92:.532);
-    const areaH=narrow?windowRect.bottom-windowRect.top:this.h*.827;
-    const midX=this.w*(narrow?.5:.699),midY=narrow?windowRect.top+areaH*.5:this.h*.482;
-    const bodyW=gun?gun.length+.58:large?4.635:big?5.54:fly?3.11:titan?3.04:bug?2.91:id==='hero'?3.54:2.65;
-    const bodyH=gun?.914:big?6.828:titan?4.665:bug?2.1:fly?large?4.05:3.66:id==='hero'?2.946:3.505;
-    const d=Math.max(bodyW/areaW,bodyH/areaH)*this.h/(2*Math.tan(view.fov*Math.PI/360))/zoom;
-    let y=gun?0:fly?large?1.41:1.22:bug?.483:id==='hero'?.929:big?2.54:titan?1.656:1.126;
-    view.position.set(0,y+d*.213,d);view.lookAt(0,y,0);
-    view.clearViewOffset();
-    view.setViewOffset(this.w,this.h,this.w*.5-midX,this.h*.5-midY,this.w,this.h);
-    b.start();
-    for(let p of this.pedestal)p.visible=!gun;
-    this.pedestal[0].scale.setScalar(big?1.77:1);
-    this.pedestal[1].scale.setScalar(big?1.77:1);this.pedestal[1].position.y=big?.074:.006;
-    const a=spin-.813,root=matrix(id==='hero'?-.264*Math.sin(a):0,fly?id==='horror'?2.34:1.96:0,0,a);
-    if(gun)drawGun(put,gun,child(matrix(0,Math.sin(t*2.7)*.024,0,spin+Math.PI/2-(id==='triple'?.59:.317),-.071,.202),0,0,-(gun.length-.36)*.5),.18*Math.sin(t*3)+.23);
-    else if(foe)poseMonster(put,libs,{kind:id,walk:t*4,id:1,motion:.09,wind:0},t,root);
-    else poseSoldier(put,libs,{form:'rifle',h:0,walk:0,id:1,a,dir:a},t,root,true);
-    b.end();this.renderer.render(scene,view);
+  showcase(id,t,spin=0,assembly=null){
+    if(!this.demo)inspectScene(this,material,lights);
+    inspect(this,id,t,spin,assembly);
   }
 }

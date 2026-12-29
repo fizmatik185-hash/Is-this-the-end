@@ -1,4 +1,9 @@
 const lines={
+  map:'<path d="M2 5l6-2 8 2 6-2v16l-6 2-8-2-6 2ZM8 3v16m8-14v16M3 15l4-5 5 3 7-5"/>',
+  tower:'<circle cx="12" cy="9" r="2"/><path d="M8 21l4-10 4 10M10 18h4M8 5a6 6 0 000 8m8 0a6 6 0 000-8M5 2a10 10 0 000 14m14 0a10 10 0 000-14"/>',
+  north:'<path stroke-width="2.6" d="M4 15l8-8 8 8M4 21l8-8 8 8"/>',
+  ground:'<path d="M2 19h20L17 8l-4 6L9 4 2 19Zm1-9h2m15-6v2"/>',
+  flare:'<path d="M4 17l5-7L20 2l2 1-5 11-7 5-6-2zM8 19l-4 4M4 15l-2 2m10 3-2 2M9 10l8 4"/>',
   play:'<path d="M5 2l16 10L5 22z" fill="currentColor" stroke="none"/>',
   pause:'<path d="M7.5 4v16m9-16v16" stroke-width="5"/>',
   sound:'<path d="M3 9h4l5-5v16l-5-5H3zM15 8a6 6 0 010 8m3-11a10 10 0 010 14"/>',

@@ -1,5 +1,10 @@
 import {icon as I,titleLogo} from './icons.js';
-import {weapons,foes,grades,tones,boosts,order,calculate} from './catalog.js';
+import {lanes} from './range.js';
+import {unlockAt,unlockWave} from './front.js';
+import {organs} from './symbiote.js';
+import {recipes,reaction} from './reactions.js';
+import {grafts,hybridName} from './fusion.js';
+import {weapons,foes,grades,tones,boosts,order,calculate,wanted} from './catalog.js';
 export const $=id=>document.getElementById(id);
 export const fmt=x=>Math.floor(x).toLocaleString('ru-RU');
 export const num=n=>String(n).padStart(2,'0');
@@ -17,30 +22,32 @@ export function homeUI(record,saved,settings){
     ${iconBtn('settings','gear','Настройки')}
     ${document.fullscreenEnabled?iconBtn('full','expand','На весь экран'):''}
   </div>
-  <div class="home-panel">
+  <div class="home-panel${saved?' with-save':''}">
     <h1>${titleLogo()}</h1>
     <nav>
       ${primary(saved?'continue':'start',saved?'Продолжить':'В бой')}
       ${saved?btn('new',I('restart')+'Новый бой','nav-link'):''}
+      ${btn('range',I('cross')+'Полигон','nav-link')}
       ${btn('archive',I('dossier')+'Досье','nav-link')}
       ${btn('help',I('book')+'Как играть','nav-link')}
     </nav>
   </div>
-  ${best?`<div class="best">${I('medal')}<strong>${fmt(best)}</strong><i></i>Волна ${record.wave}</div>`:''}`;
+  ${best?`<div class="best">${I('medal')}<strong>${fmt(best)}</strong><i></i>Волна ${record.wave}${record.distance?' <i></i>'+fmt(record.distance)+' м':''}</div>`:''}`;
 }
 export function fieldUI(){
   const stick=(id,i)=>`<div id="${id}" class="stick"><div class="axis"></div><div class="knob">${I(i)}</div></div>`;
   return `<div class="top-left hud">
     <div class="health">${I('health')}<strong id="currentHp">110</strong><small id="maxHp"> / 110</small><div class="bar"><i id="hpBar"></i></div></div>
     <div class="dna">${I('bio')}<div class="bar"><i id="bioBar"></i></div><span id="amount"></span></div>
-    <div class="gun-status">${I('gun')}<b id="gunName"></b><span id="gunLevel"></span></div>
+    <button class="gun-status" data-action="assembly" aria-label="Симбионт. Сменить основной выстрел">${I('gun')}<b id="gunName"></b><b id="formCount"></b><span class="organs">${Object.keys(organs).map(k=>`<i id="mark-${k}" hidden>${I(organs[k].icon)}</i>`).join('')}</span><span id="gunLevel"></span>${I('next','open-gun')}</button>
   </div>
   <div class="top-mid hud">
-    <div class="wave-label"><i></i><b id="wave">ВОЛНА 01</b><i></i></div>
-    <div id="waveInfo"></div><div class="bar"><i id="waveBar"></i></div>
+    <button class="wave-label" data-action="map" aria-label="Карта фронта">${I('map')}<span><b id="wave">Волна 01</b><span id="waveInfo"></span></span></button>
+    <div class="bar"><i id="waveBar"></i></div>
+    <div id="position"><b id="distance">0 м</b><span id="location"></span></div>
   </div>
   <div class="top-right"><div class="points hud"><b id="pts">0</b><span>${I('kill')}<em id="kills">0</em></span></div>${iconBtn('pause','pause','Пауза')}</div>
-  <div id="combo"></div><div id="bossBar" hidden><strong>ВЛАДЫКА РАЗЛОМА</strong><div class="bar"><i></i></div></div>
+  <div id="combo"></div><div id="bossBar" hidden><strong id="chiefName"></strong><span id="weak"></span><div class="bar"><i></i></div></div>
   <div id="alert" aria-live="polite"></div><div id="tips"></div>
   <div id="pad"><div class="zone" id="moveZone"></div><div class="zone" id="aimZone"></div>
     ${stick('moveStick','move')}${stick('aimStick','cross')}
@@ -52,34 +59,45 @@ export function settingsUI(s){
   const toggle=(label,key,flip=false)=>`<div class="setting"><b>${label}</b>${btn('toggle/'+key,'<i></i>',(Boolean(s[key])!==flip?'switch on':'switch'),label)}</div>`;
   return `<article class="panel config">${title('Параметры','Настройки')}<div class="scroll">
     ${select('Графика','quality',[['auto','Авто'],['eco','Эко'],['normal','Норма'],['high','Высокая']])}
+    ${select('Рисунок','style',[['print','Плакат'],['light','Мягкий свет']])}
     ${select('Камера','zoom',[['close','Ближе'],['mid','Средняя'],['far','Дальше']])}
     ${select('Кнопки','size',[['small','Малые'],['mid','Обычные'],['large','Большие']])}
-    ${toggle('Звук','mute',true)}${toggle('Музыка','music')}${toggle('Вибрация','vibrate')}${toggle('Тряска камеры','shake')}${toggle('Числа урона','numbers')}
+    ${toggle('Автовыбор улучшений','autoPick')}${toggle('Звук','mute',true)}${toggle('Музыка','music')}${toggle('Вибрация','vibrate')}${toggle('Тряска камеры','shake')}${toggle('Числа урона','numbers')}
     ${document.fullscreenEnabled?btn('full',I(document.fullscreenElement?'shrink':'expand')+(document.fullscreenElement?'Свернуть':'На весь экран'),'minor'):''}
+    <div class="install-row" hidden>${btn('install',I('save')+'Установить игру','minor')}</div>
+    <footer class="version"><span>Зимний фронт · ${__VERSION__}</span><span id="offlineStatus"></span></footer>
   </div></article>`;
 }
 export function helpUI(){
   const tip=(ic,b,t)=>'<div class="hint">'+I(ic)+'<div><b>'+b+'</b><p>'+t+'</p></div></div>';
-  return `<article class="panel help">${title('Приказ № 7','Удержи рубеж')}
+  return `<article class="panel help">${title('Приказ № 7','Путь к разлому')}
     <div class="scroll hints">
+    ${tip('map','Линия фронта','Вверх — к разлому. Чем дальше, тем опаснее враги и ценнее оружие. Вниз — к своим. Нажми на номер волны, чтобы открыть карту.')}
+    ${tip('tower','Полевые посты','Войди в голубой круг для вызова авиации и лечения. В жёлтом круге забери оружие погибших. Каждый пост срабатывает один раз.')}
     ${tip('move','Движение','Веди левый стик. В окопах получаешь на 22% меньше урона.')}
     ${tip('cross','Стрельба','Нажми или держи правый стик для автонаводки. Потяни его, чтобы целиться вручную.')}
     ${tip('jump','Прыжок','Кнопка над левым стиком. Перепрыгивай мешки, ежи и удары по земле.')}
-    ${tip('gun','Оружие','Подбери золотой автомат и выбери усиление или новую форму. Усиления сохраняются при смене формы.')}
+    ${tip('gun','Слияние','Подбирай золотое оружие и встраивай новые формы. Все 16 могут работать вместе. Особые пары указаны во вкладке «Сочетания». Нажми на оружие под здоровьем, чтобы сменить основной выстрел.')}
+    ${tip('cross','Выбрать цель','Открой оружие и найди нужную пару в «Сочетаниях». Отметь её целью. Как только откроется нужная форма, она появится первой при следующем улучшении.')}
+    ${tip('bolt','Сочетания','Лазер и огнемёт прошивают стаю горящими лучами. Пушка с «Кусакой» взрывает дальние цели и лечит тебя укусом вблизи.')}
+    ${tip('cross','Полигон','В главном меню можно собрать любое оружие. Вверху переключай мишени, стаю или босса. После поражения можно взять на полигон все найденные в бою формы. Рекорд не изменится.')}
+    ${tip('fast','Автовыбор','В настройках можно включить прокачку без пауз. Приоритет у новых форм и лечения при тяжёлом ранении. Выбранный тобой основной выстрел сохраняется.')}
     ${tip('bio','Биомасса','Собирай зелёные останки, даже если врага убил союзник. Полная шкала даёт ещё один выбор.')}
-    ${tip('health','Выживание','Аптечки и передышки лечат. Каждая пятая волна приводит Владыку. Продержись как можно дольше.')}
-    <p class="key-guide">На компьютере — WASD, пробел и мышь. F — автоогонь, Esc — пауза.</p>
+    ${tip('health','В тылу','У шлагбаума есть медпункт, который полностью лечит раз за волну. За каждым новым постом остаётся всё меньше защитников.')}
+    ${tip('kill','Боссы','Первый босс ждёт в 56 метрах от старта. Дальше — каждые 80 метров и на каждой пятой волне. Если бежать прямо, босс прыгнет наперерез. После прыжка или залпа он уязвим.')}
+    ${tip('dna','Наследие боссов','Подбери светящееся ядро. Царица даёт рой личинок, Звонарь — защиту от снарядов при прыжке, Владыка — вторую жизнь. Эти способности остаются при смене оружия.')}
+    <p class="key-guide">На компьютере — WASD, пробел и мышь. F — автоогонь, M — карта, E — оружие, Esc — пауза.</p>
     </div>
   </article>`;
 }
 export function pauseUI(s){
-  const stats=calculate(s.player),fmtStat=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:1});
-  return `<article class="panel compact"><div class="eyebrow">ВОЛНА ${num(s.wave)} &nbsp; / &nbsp; ${clock(s.time)}</div><h2>Пауза</h2>
-    <div class="pause-stats">${I('gun')}${weapons[s.player.form].name} · Ур. ${s.level}</div>
+  const stats=calculate(s.player,s.forms),fmtStat=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:1});
+  return `<article class="panel compact"><div class="eyebrow">${s.range?'ПОЛИГОН':'ВОЛНА '+num(s.wave)} &nbsp; / &nbsp; ${clock(s.time)}</div><h2>Пауза</h2>
+    <button class="pause-stats" data-action="assembly">${I('gun')}${hybridName(s.player.form,s.forms)} · ${s.forms.length}/${order.length} ${I('next')}</button>
     <div class="combat-data"><span>Урон <b>${fmtStat(stats.damage)}</b></span><span>Темп <b>${fmtStat(stats.rate)}/с</b></span><span>Радиус <b>${fmtStat(stats.range)} м</b></span></div>
     ${primary('resume','Продолжить')}
-    <div class="compact-links">${btn('settings',I('gear')+'Настройки','minor')}${btn('help',I('book')+'Как играть','minor')}</div>
-    ${btn('home',I('save')+'Сохранить и выйти','minor')}
+    <div class="compact-links">${s.range?btn('lane',I('cross')+lanes[s.range.lane],'minor'):btn('map',I('map')+'Карта','minor')}${btn('settings',I('gear')+'Настройки','minor')}${btn('help',I('book')+'Как играть','minor')}</div>
+    ${btn('home',s.range?I('back')+'Выйти с полигона':I('save')+'Сохранить и выйти','minor')}
   </article>`;
 }
 export function confirmUI(){
@@ -90,23 +108,101 @@ export function endUI(s,best,isRecord){
   return `<article class="panel compact over">
     <div class="eyebrow">${isRecord?'Новый рекорд':'Рекорд · '+fmt(best)}</div><h2>Рубеж пал</h2>
     <div class="score-total">${fmt(s.score)} <span>очков</span></div>
-    <div class="stats">${stat('Волна',s.wave)}${stat('Убито',s.kills)}${stat('Время',clock(s.time))}${stat('Серия',s.peak)}</div>
-    ${primary('start','Ещё бой','restart')}${btn('home','В меню','minor')}
+    <div class="stats">${stat('Волна',s.wave)}${stat('Убито',s.kills)}${stat('Время',clock(s.time))}${stat('Рубеж',fmt(s.front.best)+' м')}</div>
+    <div class="after-action">Постов ${s.front.posts} &nbsp; / &nbsp; Боссов ${s.bosses} &nbsp; / &nbsp; Серия ×${s.peak}</div>
+    ${primary('start','Ещё бой','restart')}<div class="compact-links">${s.forms.length>1?btn('retryBuild',I('gun')+'На полигон · '+s.forms.length+'/'+order.length,'minor'):''}${btn('home','В меню','minor')}</div>
   </article>`;
+}
+function hybridArt(id){
+  const x=id%5*360,y=Math.floor(id/5)*160;
+  const src=window.LOCAL_ASSETS?.['img/pairs.webp']||'img/pairs.webp';
+  return '<svg class="hybrid-art" viewBox="0 0 360 160" aria-hidden="true"><svg width="360" height="160" viewBox="'+x+' '+y+' 360 160" overflow="hidden"><image width="1800" height="800" href="'+src+'"/></svg></svg>';
 }
 export function upgradeUI(s){
   const cards=s.offering.map((c,i)=>{
     const w=weapons[c.key],b=boosts[c.key];
-    let top=c.form?'Эволюция':grades[c.grade],graphic=c.form?'<img draggable="false" alt="" src="'+(window.LOCAL_ASSETS?.['img/'+c.key+'.webp']||'img/'+c.key+'.webp')+'">':I(b.icon);
+    let top=c.goal?'Цель':c.form?'Слияние':grades[c.grade],graphic=c.form?'<img draggable="false" alt="" src="'+(window.LOCAL_ASSETS?.['img/'+c.key+'.webp']||'img/'+c.key+'.webp')+'">':I(b.icon);
     let note=c.form?w.info:'+'+String(c.bonus).replace('.',',')+b.unit+' '+b.stat;
-    let meta=c.form?'С волны '+w.wave:'Усиление';
-    let html=`<span class="card-label">${I(c.form?'dna':'star')}${top}</span>
-    <span class="graphic">${graphic}</span><span class="card-text"><strong>${c.form?w.name:b.name}</strong><span>${note}</span></span>
+    let meta=c.form?'Урон '+w.damage+' · '+w.range.toLocaleString('ru-RU')+' м':'Усиление';
+    let paired=false;
+    if(c.form){
+      const plan=c.goal&&recipes[s.prefer];
+      const target=plan&&(s.forms.includes(plan.a)||s.forms.includes(plan.b))?plan:null;
+      const pair=target||reaction(c.key,[s.player.form])||reaction(c.key,s.forms);
+      const complete=order.every(k=>s.forms.includes(k)||k===c.key);
+      if(complete||pair){
+        paired=true;
+        top=complete?'Полный симбиоз':pair.name;
+        graphic=hybridArt(complete?24:pair.id);
+        note=complete?'Все 16 форм работают вместе. Основной ствол можно менять прямо в бою.':pair.info;
+        meta=complete?'16 из 16':'+ '+weapons[pair.a===c.key?pair.b:pair.a].name;
+      }
+    }
+    let html=`<span class="card-label">${I(c.goal?'cross':c.form?'dna':'star')}${top}<em>№ ${num(i+1)}</em></span>
+    <span class="graphic"><span class="sunburst"></span>${graphic}</span><span class="card-text"><strong>${c.form?w.name:b.name}</strong><span>${note}</span></span>
     <span class="card-foot">${meta}${I('next')}</span>`;
-    return btn('pick/'+i,html,'choice '+(c.form?'evolution':'modification')).replace('<button','<button style="--accent:'+(c.form?w.color:tones[c.grade])+'"');
+    return btn('pick/'+i,html,'choice '+(c.form?'evolution':'modification')+(c.goal?' chosen':'')+(paired?' paired':'')).replace('<button','<button style="--accent:'+(c.form?w.color:tones[c.grade])+'"');
   }).join('');
-  return `<article class="upgrade"><div class="upgrade-head"><div class="eyebrow">${s.source} &nbsp; / &nbsp; Ур. ${num(s.level+1)}</div><h2>Что поглотить?</h2></div><div class="choices">${cards}</div>
-    <div class="options"><span>${I('gun')}${weapons[s.player.form].name}</span>${s.rerolls?btn('roll',I('restart')+'Обновить · '+s.rerolls,'minor'):'<span>Замена использована</span>'}</div>
+  const gift=s.organ&&organs[s.organ];
+  const head=gift?`<div class="eyebrow">${gift.info(s.player.organs[s.organ])}</div><h2>${s.source}</h2>`:`<div class="eyebrow">${s.source} &nbsp; / &nbsp; Ур. ${num(s.level+1)}</div><h2>${s.offering.some(c=>c.form)?'Что присоединить?':'Что усилить?'}</h2>`;
+  return `<article class="upgrade"><div class="upgrade-head${gift?' gifted':''}">${head}</div><div class="choices">${cards}</div>
+    <div class="options"><span>${I('gun')}${weapons[s.player.form].short||weapons[s.player.form].name} · ${s.forms.length}/${order.length}</span>${s.rerolls?btn('roll',I('restart')+'Обновить · '+s.rerolls,'minor'):'<span>Замена использована</span>'}</div>
+  </article>`;
+}
+export function guide(s){
+  const list=recipes.map(pair=>({...pair,count:Number(s.forms.includes(pair.a))+Number(s.forms.includes(pair.b))}));
+  return list.sort((a,b)=>b.count-a.count);
+}
+function recipeRow(s,r,sample){
+  const fitted=r.id===sample.id;
+  const part=k=>'<i class="'+(s.forms.includes(k)?'known':'')+'">'+weapons[k].name+'</i>';
+  return btn('links/'+r.id,
+    '<b>'+r.name+(s.prefer===r.id?I('cross'):r.count===2?I('star'):'')+'</b><em>'+part(r.a)+' + '+part(r.b)+'</em><small>'+r.info+'</small>',
+    'recipe'+(r.count===2?' linked':'')+(fitted?' fitted':'')).replace('<button','<button aria-pressed="'+fitted+'"');
+}
+function guidance(s,sample,range){
+  if(range)return sample?'Нажми «Испытать», чтобы стрелять этой парой.':'Нажми на форму для смены ствола. Кнопки + и − меняют состав.';
+  if(sample){
+    const key=wanted(s,sample);
+    if(!key)return 'Обе формы уже в оружии. Звезда отмечает активные сочетания.';
+    const tier=weapons[key].wave,selected=s.prefer===sample.id;
+    const when=tier>unlockWave(s)?'Волна '+tier+' или '+unlockAt[tier-1]+' м':'В следующем выборе';
+    return '<div class="pin-row">'+btn('pin/'+sample.id,I('cross')+(selected?'Отменить цель':'Выбрать цель'),selected?'pin active':'pin')+
+      '<span><b>'+weapons[key].name+'</b><br>'+when+'</span></div>';
+  }
+  if(wanted(s))return btn('links/'+s.prefer,I('cross')+'Цель · '+recipes[s.prefer].name+I('next'),'show-goal');
+  return s.forms.length===1?'Собирай оружие. Наметь цель во вкладке «Сочетания».':'Все свойства действуют вместе. Нажми на форму, чтобы сменить основной выстрел.';
+}
+export function assemblyUI(s,sample=null){
+  const p=s.player,n=s.forms.length,num=n+'/'+order.length;
+  const range=!!s.range;
+  const list=(range?order:s.forms.slice().reverse()).map(id=>{
+    const src='img/'+id+'.webp',img=window.LOCAL_ASSETS?.[src]||src;
+    const owned=s.forms.includes(id);
+    const button=btn('core/'+id,`<img src="${img}" alt="" draggable="false"><span><b>${weapons[id].name}</b><small>${grafts[id]}</small></span>${I(id===p.form?'star':'next')}`,'part'+(id===p.form?' fitted':''))
+      .replace('<button','<button aria-pressed="'+(id===p.form)+'"');
+    if(!range)return button;
+    const toggle=id==='rifle'?'<span class="fixed-base">'+I('gun')+'</span>':
+      btn((owned?'detach/':'attach/')+id,owned?'−':'+','toggle-module',(owned?'Снять ':'Добавить ')+weapons[id].name);
+    return '<div class="module-slot'+(owned?' fitted-part':'')+'">'+button+toggle+'</div>';
+  }).join('');
+  const stat=calculate(p,s.forms),pairs=guide(s),complete=pairs.filter(r=>r.count===2).length;
+  const display=sample?pairs.map(r=>recipeRow(s,r,sample)).join(''):list;
+  const val=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:1});
+  return `<article class="workshop${range?' practice':''}">
+    <div class="bench-head">${close()}<b>${sample?'Образец':range?'Полигон':'Симбионт'}</b><span>${I('dna')}${sample?(complete+'/'+pairs.length):num}</span></div>
+    <div class="assembly-preview" id="benchDrag" aria-label="Модель оружия. Проведи пальцем, чтобы повернуть"></div>
+    <div class="loadout">
+      <h2>${sample?sample.name:hybridName(p.form,s.forms)}</h2>
+      <div class="spec">${sample?(range?'Пробная сборка':sample.count===2?'Уже действует':sample.count?'Собрана 1 из 2 форм':'Нужно собрать обе формы'):'Урон '+val(stat.damage)+' · '+val(stat.rate)+'/с · '+val(stat.range)+'&nbsp;м'}</div>
+      ${primary(range?'testGun':'resume',range?'Испытать':'К бою')}
+    </div>
+    <section class="build-list">
+      <div class="segments tabs">${btn('loadout',range?'Сборка':'Моё оружие',sample?'':'selected')}${btn('links','Сочетания',sample?'selected':'')}</div>
+      ${range&&!sample?'<div class="range-tools">'+btn('all','Все 16 форм')+btn('strip','Сбросить')+'</div>':''}
+      <div class="assembly-hint">${guidance(s,sample,range)}</div>
+      <div class="scroll" id="components">${display}</div>
+    </section>
   </article>`;
 }
 export const ids=['hero',...order,...Object.keys(foes)];
@@ -118,6 +214,8 @@ const notes={
   spitter:'Извергает едкую кислоту с дальней дистанции. Смотри за зелёными снарядами.',
   horror:'Парит над землёй. Поднимает щупальца перед ударом по площади.',
   titan:'Тяжёлый демон. Бьёт по земле обеими лапами. Перепрыгни удар или покинь круг.',
+  queen:'Выпускает бегунов и плюётся веером. Когда раскрывает надкрылья, попадай в светлую кладку — урон выше на 75%.',
+  herald:'Удар звона проходит по линии из пяти кругов. Беги поперёк или прыгай, затем стреляй в открытый глаз.',
   boss:'Выходит из разлома на каждой пятой волне. Бьёт по площади и выпускает кольцо снарядов.',
 };
 export function archiveUI(id,found){
@@ -130,7 +228,7 @@ export function archiveUI(id,found){
     <div class="segments">${tab('hero','Боец',id==='hero')}${tab('rifle','Арсенал',w)}${tab('beetle','Бестиарий',f)}</div></div>
     <div class="archive-info"><div class="eyebrow">${tag} &nbsp; / &nbsp; ${num(i+1)} – ${num(ids.length)}</div>
     <h2>${n}</h2><p>${info}</p><div class="data">${stat}</div>
-    ${w?'<div class="found">'+I(found.includes(id)?'star':'eye')+(found.includes(id)?'Испытано в бою':'Доступно с волны '+w.wave)+'</div>':''}
-    <div class="pager">${iconBtn('previous','prev','Предыдущая модель')}${iconBtn('next','next','Следующая модель')}</div></div>
-    <div class="drag-note">${I('rotate')}Вращай модель</div>`;
+    ${w?'<div class="found">'+I(found.includes(id)?'star':'eye')+(found.includes(id)?'Испытано в бою':'Волна '+w.wave+(w.wave>1?' или рубеж ' +unlockAt[w.wave-1]+' м':''))+'</div>':''}
+    <div class="pager">${iconBtn('previous','prev','Предыдущая модель')}${w?btn('range/'+id,'Испытать','minor'):''}${iconBtn('next','next','Следующая модель')}</div></div>
+    <div class="drag-note${w?' weapon-note':''}">${I('rotate')}Вращай · Коснись для атаки</div>`;
 }

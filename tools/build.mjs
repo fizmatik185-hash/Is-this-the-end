@@ -1,16 +1,31 @@
 import {build} from 'esbuild';
-import {cp,mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
+import {cp,mkdir,writeFile,readFile,readdir,rename} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {extname} from 'node:path';
 
+const release=JSON.parse(await readFile('package.json','utf8')).version;
 const debug=process.argv.includes('--debug'),dir=debug?'.work/test-build':'dist';
 await mkdir(dir,{recursive:true});await cp('public',dir,{recursive:true});
-await build({entryPoints:['src/main.js'],outfile:dir+'/game.js',bundle:true,minify:!debug,target:'es2020',
-  define:{__TEST__:String(debug)},legalComments:'inline',charset:'utf8'});
+await build({entryPoints:['src/entry.js'],outfile:dir+'/game.js',bundle:true,minify:!debug,target:'es2020',
+  define:{__TEST__:String(debug),__VERSION__:JSON.stringify(release)},legalComments:'inline',charset:'utf8'});
+// Version 1 cached every URL even with a query string. Offer a stable
+// edition link and distinct entry assets so returning players load the
+// correct interface on the first visit, without losing their save.
+if(!debug){
+  await rename(dir+'/game.js',dir+'/winter.js');
+  await rename(dir+'/game.css',dir+'/winter.css');
+  await rename(dir+'/img/cover.webp',dir+'/img/winter.webp');
+  const html=(await readFile(dir+'/index.html','utf8')).replace('game.js','winter.js')
+    .replace('game.css','winter.css').replace('img/cover.webp','img/winter.webp');
+  await writeFile(dir+'/index.html',html);
+  await writeFile(dir+'/winter.html',html);
+  const css=(await readFile(dir+'/winter.css','utf8')).replace('img/cover.webp','img/winter.webp');
+  await writeFile(dir+'/winter.css',css);
+}
 let files=['./'];
 const hash=createHash('sha256');
 for(const f of (await readdir(dir,{recursive:true,withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){
-  if(f.isFile()&&f.name!=='sw.js'&&f.name!=='.nojekyll'){
+  if(f.isFile()&&f.name!=='sw.js'&&f.name!=='.nojekyll'&&f.name!=='preview.jpg'){
     const path=f.parentPath.replaceAll('\\','/')+'/'+f.name;
     hash.update(await readFile(path));files.push('./'+path.slice(dir.length+1));
   }
@@ -23,8 +38,8 @@ self.addEventListener("install",e=>e.waitUntil(caches.open(cacheName).then(async
   await c.addAll(files.map(path=>new Request(path,{cache:'reload'})));await self.skipWaiting();
 })));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
-  for(const k of await caches.keys())if(k.startsWith('eto-konets-')&&k!==cacheName)await caches.delete(k);
   await self.clients.claim();
+  for(const k of await caches.keys())if(k.startsWith('eto-konets-')&&k!==cacheName)await caches.delete(k);
 })()));
 self.addEventListener("fetch",e=>{
   let r=e.request;
@@ -46,11 +61,11 @@ if(!debug&&process.argv.includes('--single')){
     let mime=mimes[extname(file)];if(mime){data[file.slice(2)]='data:'+mime+';base64,'+(await readFile(dir+'/'+file)).toString('base64')}
   }
   const inline=s=>s.replace(/(?:img|audio|fonts)\/[\w.-]+/g,n=>data[n]||n);
-  const js=(await readFile(dir+'/game.js','utf8')).replace(/<\/script/gi,'<\\/script');
-  const inlineCSS=inline(await readFile(dir+'/game.css','utf8'));
-  let html=inline((await readFile(dir+'/index.html','utf8')).replace(/<link rel="preload"[^>]*>/,'')).replace(/<link rel="manifest"[^>]*>/,'')
-    .replace('<link rel="stylesheet" href="game.css">',()=>'<style>'+inlineCSS+'</style>');
-  function attach(source){return source.replace('<script src="game.js" defer></script>',()=>'<script>window.LOCAL_ASSETS='+JSON.stringify(Object.fromEntries(Object.entries(data).filter(([k])=>k.endsWith('.ogg')||k.endsWith('.webp')&&!k.includes('cover'))))+';<\/script><script>'+js+'<\/script>')}
+  const js=(await readFile(dir+'/winter.js','utf8')).replace(/<\/script/gi,'<\\/script');
+  const inlineCSS=inline(await readFile(dir+'/winter.css','utf8'));
+  let html=inline((await readFile(dir+'/index.html','utf8')).replace(/<link rel="preload"[^>]*>/,'').replace(/<meta property="og:image[^>]*>/g,'')).replace(/<link rel="manifest"[^>]*>/,'')
+    .replace('<link rel="stylesheet" href="winter.css">',()=>'<style>'+inlineCSS+'</style>');
+  function attach(source){return source.replace('<script src="winter.js" defer></script>',()=>'<script>window.LOCAL_ASSETS='+JSON.stringify(Object.fromEntries(Object.entries(data).filter(([k])=>k.endsWith('.ogg')||k.endsWith('.webp')&&!k.includes('winter'))))+';<\/script><script>'+js+'<\/script>')}
   await mkdir('delivery',{recursive:true});
   const notices=await Promise.all(files.filter(n=>n.endsWith('license.txt')).map(n=>readFile(dir+'/'+n,'utf8')));
   const license=notices.join('\n\n').replaceAll('&','&amp;').replaceAll('<','&lt;');

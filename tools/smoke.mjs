@@ -3,6 +3,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdir,readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {serve} from './serve.mjs';
+import {order} from '../src/catalog.js';
+import {recipes} from '../src/reactions.js';
 execFileSync(process.execPath,['tools/build.mjs','--debug']);
 execFileSync(process.execPath,['tools/build.mjs','--single']);
 await mkdir('.work/checks',{recursive:true});
@@ -17,7 +19,7 @@ async function page(width,height){
   p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,160))});
   return p;
 }
-const tap=(p,k)=>p.locator('button[data-action="'+k+'"]:visible').first().tap();
+const tap=(p,k)=>p.locator('button[data-action="'+k+'"]:visible').last().tap();
 const shot=(p,n)=>p.screenshot({path:'.work/checks/'+n+'.png',animations:'disabled'});
 const center=(p,selector,id)=>p.locator(selector).evaluate((el,id)=>{
   const b=el.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2,id};
@@ -49,7 +51,8 @@ async function exercise(){
   assert.ok(result.trigger&&result.x>0&&result.h>0&&Math.abs(result.angle)<.02&&result.shots>=aimStart);
   await dispatch('touchEnd',[]);
   await p.waitForFunction(()=>!qa.input.i.trigger&&qa.input.i.x===0);
-  await p.waitForFunction(()=>!!qa.sound.track);
+  await p.waitForFunction(()=>!!qa.sound.track&&qa.sound.foley?.duration>23);
+  assert.equal(await p.evaluate(()=>qa.sound.sample('clicks',.11,1.02,-.78,.78)),true);
   console.log('Multi-touch, audio and manual aim passed',result);
   await tap(p,'pause');
   let frozen=await p.evaluate(()=>qa.battle.s.time);
@@ -57,11 +60,17 @@ async function exercise(){
   await tap(p,'help');await tap(p,'back');
   assert.equal(await p.evaluate(()=>qa.battle.s.time),frozen);
   await tap(p,'resume');
+  await dispatch('touchStart',[await center(p,'#aimStick',9)]);
+  await p.waitForFunction(()=>qa.input.i.trigger);
   await p.evaluate(()=>{const g=qa.battle,p=g.s.player;g.drop('gun',p.x,p.z,1)});
   await p.waitForSelector('.choice');await shot(p,'evolution');
-  await tap(p,'roll');assert.equal(await p.locator('[data-action=roll]').count(),0);
+  // Select via keyboard while a single real touch stays on the fire stick.
+  await p.evaluate(()=>document.querySelector('[data-action=roll]').click());
+  assert.equal(await p.locator('[data-action=roll]').count(),0);
   await p.waitForTimeout(235);const form=await p.evaluate(()=>qa.battle.s.offering[0].key);
-  await tap(p,'pick/0');await p.waitForFunction(()=>qa.battle.s.level===2);
+  await p.keyboard.press('1');await p.waitForFunction(()=>qa.battle.s.level===2);
+  await p.waitForFunction(()=>qa.battle.s.player.trigger&&qa.battle.s.player.shots>0);
+  await dispatch('touchEnd',[]);await p.waitForFunction(()=>!qa.input.i.trigger);
   assert.equal(await p.evaluate(()=>qa.battle.s.player.form),form);
   await tap(p,'pause');await tap(p,'home');
   await p.reload();await tap(p,'continue');
@@ -73,6 +82,11 @@ async function exercise(){
   await shot(p,'portrait');
   await p.evaluate(()=>{const g=qa.battle;g.s.player.invul=0;g.s.player.h=0;g.hurt(g.s.player,9999)});
   await p.waitForSelector('.over');await shot(p,'defeat');
+  await tap(p,'retryBuild');await p.waitForSelector('.practice');
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.form),form);
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),['rifle',form]);
+  await tap(p,'back');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('eto-konec-v1-run')),null);
   await tap(p,'start');await p.waitForFunction(()=>qa.mode==='battle'&&qa.battle.s.level===1);
   assert.equal(await p.evaluate(()=>qa.battle.s.player.form),'rifle');
   await tap(p,'pause');await tap(p,'home');
@@ -90,8 +104,17 @@ async function layouts(){
   const p=await page(360,740);
   await p.goto(debugURL);await p.evaluate(()=>{qa.settings.quality='eco';qa.settings.mute=true});
   await tap(p,'start');await p.waitForFunction(()=>qa.battle!==null);
-  await p.evaluate(()=>{let s=qa.battle.s;qa.battle.open(3,'Биомасса собрана');s.offering=[{form:true,key:'laser',grade:3},{form:true,key:'rift',grade:3},{key:'splash',grade:3,bonus:32}]});
-  await p.waitForSelector('.choice');await p.evaluate(()=>document.fonts.ready);
+  await p.evaluate(()=>{
+    const s=qa.battle.s;
+    s.forms=['rifle','laser','cannon'];s.player.form='cannon';s.prefer=0;
+    qa.battle.open(3,'Биомасса собрана');
+    s.offering=[{form:true,key:'flame',grade:3,goal:true},{form:true,key:'bite',grade:3},{key:'splash',grade:3,bonus:32}];
+  });
+  await p.waitForSelector('.choice');await p.evaluate(async()=>{
+    await document.fonts.ready;
+    await Promise.all(document.querySelector('.choices').getAnimations({subtree:true}).map(a=>a.finished));
+  });
+  assert.equal(await p.locator('svg.hybrid-art').count(),2);
   for(let [width,height] of [[320,568],[360,640],[390,844],[412,915],[568,320],[640,360],[844,390],[915,412],[1024,768],[1280,800],[768,1024],[1440,900]]){
     await p.setViewportSize({width,height});
     await p.waitForFunction(w=>window.innerWidth===w,width);
@@ -138,7 +161,209 @@ async function checkQualityChanges(){
   });
   assert.deepEqual(results,['normal','eco','high','eco','normal'].map(q=>[q,true]));
   console.log('Terrain colors preserved through quality changes');
+  const canLose=await p.evaluate(()=>{
+    const v=qa.view,gl=v.renderer.getContext();
+    window.unplug=gl.getExtension('WEBGL_lose_context');
+    if(!unplug)return false;
+    unplug.loseContext();return true;
+  });
+  if(canLose){
+    await p.waitForSelector('#loading:visible');await p.waitForTimeout(240);
+    await p.evaluate(()=>unplug.restoreContext());
+    await p.waitForSelector('#loading',{state:'hidden'});
+    const checks=await p.evaluate(()=>{
+      const v=qa.view,s=qa.battle.s,gl=v.renderer.getContext(),out=[];
+      for(let z of [0,-60,-118,-275,43,0]){
+        s.player.z=z;qa.refresh();
+        out.push(gl.getError()===gl.NO_ERROR&&v.renderer.info.render.triangles>3000);
+      }
+      return out;
+    });
+    assert.ok(checks.every(Boolean));console.log('Lost context restored and old buffers released');
+  }
   await p.close();
+}
+async function frontline(){
+  const p=await page(854,393);
+  await p.goto(debugURL);await p.evaluate(()=>{qa.settings.mute=true;qa.settings.quality='eco'});
+  await tap(p,'start');await p.waitForFunction(()=>qa.mode==='battle');
+  await tap(p,'map');await p.waitForSelector('#chart:visible');
+  const frozen=await p.evaluate(()=>qa.battle.s.time);
+  assert.equal(await p.evaluate(()=>qa.sheet),'map');
+  const initial=await p.locator('#chart').evaluate(el=>el.toDataURL().slice(-5000));
+  await tap(p,'chart/1');
+  assert.notEqual(await p.locator('#chart').evaluate(el=>el.toDataURL().slice(-5000)),initial);
+  await tap(p,'chart/0');
+  await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>qa.view.w===390);
+  await shot(p,'map-phone');
+  assert.equal(await p.evaluate(()=>qa.battle.s.time),frozen);
+  await tap(p,'back');assert.equal(await p.evaluate(()=>qa.sheet),'');
+  await tap(p,'pause');await tap(p,'map');await tap(p,'back');
+  assert.equal(await p.evaluate(()=>qa.sheet),'pause');
+  await p.setViewportSize({width:844,height:390});await p.waitForFunction(()=>qa.view.w===844);
+  const results=await p.evaluate(()=>{
+    const g=qa.battle,s=g.s,p=s.player;
+    const step=n=>{for(let j=0;j<n;j++)g.step(1/60,{x:0,z:0})};
+    s.loot=[];s.foes=[];s.artillery=1000;s.spawnCD=1000;
+    p.z=-28;step(1);
+    const pilot=s.allies.find(a=>a.key==='p1_1');
+    p.x=pilot.homeX;p.z=pilot.homeZ;p.hp=34;step(1);
+    s.spawnCD=900;step(64);
+    qa.refresh();document.querySelector('#modal').hidden=true;
+    return [!!s.front.air,s.front.air?.pass,s.front.posts,s.strikes.some(u=>u.source===-2),p.hp>34];
+  });
+  assert.deepEqual(results,[true,1,1,true,true]);await shot(p,'air');
+  const counts=await p.evaluate(()=>{
+    const g=qa.battle,s=g.s,p=s.player;let result=[];
+    s.loot=[];s.front.air=null;s.strikes=[];
+    for(let z of [-57,-68,-100,-137,-173,-216,-279,-384,-668,-175,-57,12,42]){
+      p.x=0;p.z=z;
+      g.step(1/60,{x:0,z:0});qa.refresh();
+      const v=qa.view;
+      result.push([s.foes.filter(e=>e.kind==='queen').length,v.terrain.tiles.size,v.renderer.info.memory.geometries,v.renderer.info.render.triangles]);
+    }
+    return result;
+  });
+  assert.ok(counts.every(([boss,tiles,geo,tris])=>boss===1&&tiles<=36&&geo<130&&tris>3000));
+  const trophy=await p.evaluate(()=>{
+    const g=qa.battle,s=g.s,b=s.foes.find(e=>e.kind==='queen');
+    g.damage(b,b.hp+1,true);const loot=s.loot.find(l=>l.organ==='queen');
+    s.player.x=loot.x;s.player.z=loot.z;g.collect(1/60);
+    qa.refresh();
+    return [s.organ,s.player.organs.queen,qa.sheet,s.front.best];
+  });
+  assert.deepEqual(trophy,['queen',1,'upgrade',668]);
+  await p.waitForSelector('.gifted');await shot(p,'trophy');
+  await p.reload();await tap(p,'continue');await p.waitForSelector('.gifted');await p.waitForTimeout(233);
+  await tap(p,'pick/0');await p.waitForFunction(()=>qa.sheet==='');
+  await tap(p,'pause');
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.organs.queen),1);
+  await tap(p,'home');await tap(p,'archive');await tap(p,'previous');await tap(p,'previous');
+  await p.touchscreen.tap(576,188);await p.waitForFunction(()=>qa.view.actedAt>0);
+  await shot(p,'herald');
+  console.log('Map, air support, retreat, streaming, guardian and saved mutation passed');
+  await p.close();
+}
+async function hybrids(){
+  const p=await page(844,390);
+  await p.goto(debugURL);
+  await p.evaluate(()=>{qa.settings.mute=true;qa.settings.quality='eco'});
+  await tap(p,'start');await p.waitForFunction(()=>qa.mode==='battle');
+  await tap(p,'assembly');await p.waitForSelector('#components');
+  assert.equal(await p.locator('.part').count(),1);
+  await tap(p,'links');
+  assert.equal(await p.locator('.recipe').count(),recipes.length);
+  assert.equal(await p.locator('.linked').count(),0);
+  await tap(p,'links/1');
+  assert.equal(await p.locator('.loadout h2').innerText().then(t=>t.toLowerCase()),'лазерная кусака');
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),['rifle']);
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.form),'rifle');
+  await tap(p,'back');assert.equal(await p.evaluate(()=>qa.sheet),'');
+  await tap(p,'pause');
+  const time=await p.evaluate(forms=>{
+    const g=qa.battle,s=g.s;
+    s.forms=forms;s.foes=[];s.spawnCD=999;s.loot=[];s.artillery=999;
+    g.setBase('bile');s.player.stats.force=49;
+    qa.refresh();
+    return s.time;
+  },order);
+  await tap(p,'assembly');
+  assert.equal(await p.locator('.part').count(),order.length);
+  await tap(p,'core/laser');await tap(p,'core/bite');await tap(p,'core/cannon');
+  assert.equal(await p.locator('button.part.fitted').getAttribute('data-action'),'core/cannon');
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.stats.force),49);
+  await tap(p,'links');
+  assert.equal(await p.locator('.recipe.linked').count(),recipes.length);
+  await tap(p,'links/23');
+  await p.setViewportSize({width:320,height:568});await p.waitForFunction(()=>qa.view.w===320);
+  await tap(p,'links/1');await shot(p,'pair-example');
+  await tap(p,'loadout');
+  await p.locator('#benchDrag').tap();await p.waitForFunction(()=>qa.view.actedAt>0);
+  await shot(p,'full');
+  for(const [width,height] of [[320,568],[393,873],[568,320],[768,1024],[1280,800]]){
+    await p.setViewportSize({width,height});await p.waitForFunction(w=>qa.view.w===w,width);
+    const issues=await p.evaluate(()=>{
+      const a=[];
+      for(const n of document.querySelectorAll('.tabs,.assembly-hint,.bench-head,#benchDrag,.loadout,.spec,.loadout .primary,#components,.part b,.part small')){
+        const r=n.getBoundingClientRect();
+        if(r.left<0||r.right>innerWidth+1||(!n.matches('.part *')&&(r.top<0||r.bottom>innerHeight+1))||n.scrollWidth>n.clientWidth+2)a.push(n.tagName+' '+n.className);
+      }
+      return a;
+    });
+    assert.deepEqual(issues,[]);
+  }
+  await tap(p,'back');
+  assert.equal(await p.evaluate(()=>qa.sheet),'pause');
+  assert.equal(await p.evaluate(()=>qa.battle.s.time),time);
+  await tap(p,'home');await p.reload();await tap(p,'continue');
+  await p.waitForFunction(()=>qa.mode==='battle');
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.form),'cannon');
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),order);
+  await tap(p,'assembly');await tap(p,'core/flame');await tap(p,'resume');
+  await p.locator('#aimStick').tap({force:true});
+  await p.waitForFunction(()=>qa.battle.s.player.shots>0);
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.form),'flame');
+  await p.close();
+  console.log('All 16 forms, recipe previews, smaller phones, trigger changes and persistence passed');
+}
+async function practice(){
+  const p=await page(844,390);
+  await p.goto(debugURL);
+  await p.evaluate(()=>{qa.settings.mute=true;qa.settings.quality='eco'});
+  await tap(p,'start');await p.waitForFunction(()=>qa.mode==='battle');
+  await tap(p,'assembly');await tap(p,'links');await tap(p,'links/1');
+  await tap(p,'pin/1');
+  assert.equal(await p.evaluate(()=>qa.battle.s.prefer),1);
+  await shot(p,'pin-pair');
+  await tap(p,'loadout');await tap(p,'links/1');await tap(p,'resume');
+  await p.evaluate(()=>{const g=qa.battle,p=g.s.player;g.drop('gun',p.x,p.z,1)});
+  await p.waitForSelector('.choice.chosen');await shot(p,'prioritized');
+  assert.equal(await p.evaluate(()=>qa.battle.s.offering[0].key),'bite');
+  await p.waitForTimeout(201);await tap(p,'pick/0');
+  await tap(p,'pause');await tap(p,'settings');await tap(p,'toggle/autoPick');
+  await tap(p,'back');await tap(p,'resume');
+  await p.evaluate(()=>{const g=qa.battle,p=g.s.player;g.s.front.best=67;g.drop('gun',p.x,p.z,1)});
+  await p.waitForFunction(()=>qa.battle.s.forms.includes('cannon'));
+  assert.equal(await p.evaluate(()=>qa.sheet),'');
+  await tap(p,'pause');await tap(p,'home');
+  const snapshot=()=>p.evaluate(()=>['run','best'].map(k=>localStorage.getItem('eto-konec-v1-'+k)));
+  const original=await snapshot();assert.ok(original.every(Boolean));
+  await tap(p,'range');await p.waitForSelector('.practice');
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),['rifle','laser','flame']);
+  await tap(p,'all');await tap(p,'core/cannon');await shot(p,'range-all');
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),order);
+  await tap(p,'strip');await tap(p,'attach/bite');await tap(p,'core/laser');await tap(p,'detach/bite');
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),['rifle','laser']);
+  await p.setViewportSize({width:320,height:568});await p.waitForFunction(()=>qa.view.w===320);
+  await tap(p,'links');await tap(p,'links/1');await tap(p,'testGun');
+  await p.waitForFunction(()=>!qa.sheet&&qa.battle.s.range.lane===0);
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.form),'cannon');
+  await p.locator('#aimStick').tap({force:true});
+  await p.waitForFunction(()=>qa.battle.s.range.total>0);
+  await shot(p,'range-phone');
+  assert.ok(await p.evaluate(()=>{
+    const gun=document.getElementById('gunName');
+    const bottom=document.getElementById('aimStick').getBoundingClientRect().bottom;
+    return gun.scrollWidth<=gun.clientWidth+1&&document.getElementById('tips').getBoundingClientRect().top>bottom;
+  }));
+  await tap(p,'map');await tap(p,'map');
+  assert.equal(await p.evaluate(()=>qa.battle.s.foes[0].kind),'queen');
+  await tap(p,'pause');await tap(p,'lane');
+  assert.equal(await p.evaluate(()=>qa.battle.s.foes[0].kind),'herald');
+  await tap(p,'home');
+  assert.deepEqual(await snapshot(),original);
+  await p.reload();await tap(p,'range');await p.waitForSelector('.practice');
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),['rifle','bite','cannon']);
+  await tap(p,'back');await tap(p,'archive');await tap(p,'jumpTo/rifle');await tap(p,'next');await tap(p,'range/triple');
+  await p.waitForSelector('.practice');
+  assert.deepEqual(await p.evaluate(()=>qa.battle.s.forms),['rifle','triple']);
+  await tap(p,'back');await p.reload();
+  assert.deepEqual(await snapshot(),original);
+  await tap(p,'continue');await p.waitForFunction(()=>qa.mode==='battle');
+  assert.equal(await p.evaluate(()=>qa.battle.s.player.form),'cannon');
+  assert.equal(await p.evaluate(()=>!!qa.battle.s.range),false);
+  await p.close();
+  console.log('Targeted recipes, auto-pick, range controls and campaign isolation passed');
 }
 async function release(url,offline=false){
   const p=await page(740,360);
@@ -149,11 +374,12 @@ async function release(url,offline=false){
   }
   await p.waitForSelector('[data-action=start]');
   if(offline){
+    assert.deepEqual(await (await p.context().newCDPSession(p)).send('Page.getAppManifest').then(r=>r.errors.filter(e=>e.critical)),[]);
     await p.evaluate(async()=>{await navigator.serviceWorker.ready});
     await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const count=await p.evaluate(async()=>{let cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).length});
-    assert.ok(count>=27);
-    await p.context().setOffline(true);await p.reload();await p.waitForSelector('[data-action=start]');
+    assert.ok(count>=39);
+    await p.context().setOffline(true);await p.goto(baseURL+'winter.html');await p.waitForSelector('[data-action=start]');
   }
   assert.equal(await p.evaluate(()=>typeof window.qa),'undefined');
   await tap(p,'settings');await tap(p,'set/quality/eco');await tap(p,'back');
@@ -164,6 +390,6 @@ async function release(url,offline=false){
   await p.close();
 }
 try{
-  await exercise();await layouts();await checkQualityChanges();await release(baseURL,true);await release(null);
+  await practice();await hybrids();await exercise();await layouts();await checkQualityChanges();await frontline();await release(baseURL,true);await release(null);
   assert.deepEqual(errors,[]);console.log('Browser checks passed');
 }finally{server.close();prod.close();await browser.close()}

@@ -1,234 +1,319 @@
-import {groupScene} from './sectors.js';
 import * as T from 'three';
-import {Shape,child,matrix,tint} from './geometry.js';
+import {packSector,mountSector} from './sectors.js';
+import {prepareTiles,prepared,takeTile,streaming} from './stream.js';
+import {Shape,matrix,tint,lit} from './geometry.js';
 import {makeScenery} from './props.js';
+import {landmarks} from './landmarks.js';
 import {poseSoldier} from './soldier.js';
-import {rubble,randomSource,segments,craters,elevation,ditch,SIZE,LIMIT,CELLS,TAU,sq,smooth,mix,clearSpot} from './field.js';
+import {randomSource,elevation,ditch,TAU,sq,clearSpot} from './field.js';
+import {getBand,indexAt,WIDTH,railZ,road,REAR} from './front.js';
+import {TILE,groundTile,mountFloor,makeGroundMaterial,printShader} from './surface.js';
 
-function groundTexture(rand){
-  const c=document.createElement('canvas');c.width=c.height=512;
-  const ctx=c.getContext('2d',{alpha:false});
-  ctx.fillStyle='#ede8e1';ctx.fillRect(0,0,512,512);
-  for(let j=0;j<26000;j++){
-    let x=rand()*512,y=rand()*512,r=rand();
-    ctx.fillStyle=['#786f68','#b8a281','#fffef1','#fffefa','#968784'][j%5];
-    ctx.globalAlpha=.052+r*.25;
-    ctx.fillRect(x,y,r*1.24+1,r*1.26+.43);
-  }
-  for(let j=0;j<1240;j++){
-    let x=rand()*512,y=rand()*512,r=rand()**2*6;
-    ctx.fillStyle=j%2?'#604b40':'#fff5e5';ctx.globalAlpha=.22+rand()*.15;
-    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+r,y+r*.51);ctx.lineTo(x+r*(rand()-.2),y+r*1.3);ctx.fill();
-  }
-  let tex=new T.CanvasTexture(c);
-  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.repeat.set(11,11);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=2;
-  return tex;
-}
-function groundMesh(rng){
-  let g=new T.PlaneGeometry(2*SIZE,2*SIZE,CELLS,CELLS);
-  g.rotateX(-Math.PI/2);
-  let p=g.attributes.position,c=new T.Color(),colors=[];
-  const ochre=new T.Color(0xb49368),cold=new T.Color(0x605e55),dry=new T.Color(0x85715a),dark=new T.Color(0x302d32);
-  for(let i=0;i<p.count;i++){
-    let x=p.getX(i),z=p.getZ(i),y=elevation(x,z),d=ditch(x,z);
-    p.setY(i,y);
-    const patch=Math.sin(x*.48+Math.sin(z*.96)+1.2)+Math.cos(z*.67+x*.28)+Math.sin(z*.33+x*.19)+.442*Math.cos(2.02*x+.74*z)+.36*Math.sin(2.31*z-.64*x);
-    c.copy(cold).lerp(ochre,smooth(-2.85,3.15,patch)).lerp(dry,.278);
-    // Deep furrows, raised sunlit rims, char and ambient occlusion at points of contact.
-    let shade=1.12+.25*(rng()-.5);
-    if(d<2.6){
-      shade*=.49+.51*smooth(.57,1.579,d);
-      c.lerp(dry,.54);
-    }
-    for(const [cx,cz,r] of craters){
-      if(Math.abs(cx-x)>r*1.44||Math.abs(cz-z)>r*1.44)continue;
-      let q=Math.sqrt(sq(cx-x,cz-z))/r;
-      c.lerp(dark,1-smooth(.25,1.2,q));shade*=.51+.49*smooth(.24,.81,q);
-    }
-    for(let o of rubble){
-      if(Math.abs(o.x-x)>o.r+2||Math.abs(o.z-z)>o.r+2)continue;
-      const q=Math.sqrt(sq(o.x-x,o.z-z))/o.r;
-      shade*=(.45+.55*smooth(.60,1.51,q));
-      if(o.kind==='wreck')c.lerp(dark,.88*(1-smooth(.67,1.82,q)));
-    }
-    const edge=Math.max(Math.abs(x),Math.abs(z));
-    c.lerp(dark,.57*smooth(29,36,edge));
-    c.multiplyScalar(shade);colors.push(c.r,c.g,c.b);
-  }
-  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.computeVertexNormals();
-  const m=new T.MeshLambertMaterial({vertexColors:true,map:groundTexture(rng)});
-  const mesh=new T.Mesh(g,m);mesh.receiveShadow=true;
-  // Cull ground by a sliding window of grid quads instead of drawing the entire map.
-  const index=g.index;index.setUsage(T.DynamicDrawUsage);
-  let previous='';
-  mesh.userData.focus=(cx,cz,rx,rz)=>{
-    const x0=Math.max(0,Math.floor((cx-rx+SIZE)/2)*4);
-    const x1=Math.min(CELLS,Math.ceil((cx+rx+SIZE)/2)*4);
-    const z0=Math.max(0,Math.floor((cz-rz+SIZE)/2)*4);
-    const z1=Math.min(CELLS,Math.ceil((cz+rz*.74+SIZE)/2)*4);
-    const token=[x0,x1,z0,z1].join();
-    if(token===previous)return;
-    previous=token;
-    let write=0;
-    const arr=index.array;
-    for(let j=z0;j<z1;j++)for(let i=x0;i<x1;i++){
-      const a=i+j*(CELLS+1),b=a+CELLS+1;
-      arr[write++]=a;arr[write++]=b;arr[write++]=a+1;
-      arr[write++]=b;arr[write++]=b+1;arr[write++]=a+1;
-    }
-    index.clearUpdateRanges();index.addUpdateRange(0,write);index.needsUpdate=true;g.setDrawRange(0,write);
+const wood=0x806350,iron=0x414451,coal=0x232331,snow=0xdae1db;
+const V=T.Vector3;
+const tileX=x=>Math.floor(x/TILE+.5),tileZ=z=>Math.floor(z/TILE);
+const markLight=lit(0xff7310,1.54);
+function populate(tx,tz,geo,libs){
+  const rng=randomSource((Math.imul(tx,19349663)^Math.imul(tz,83492791)^727301)>>>0);
+  const loX=(tx-.5)*TILE,loZ=tz*TILE,hiX=loX+TILE,hiZ=loZ+TILE;
+  const rnd=(a,b)=>a+rng()*(b-a);
+  const groups=new Map(),fires=[],shadows=[],beacons=[];
+  const cell=(x,z)=>{
+    const k=Math.floor((x-loX)*.2)*100+Math.floor((z-loZ)*.2);
+    if(!groups.has(k))groups.set(k,new Shape(22,.064));
+    return groups.get(k);
   };
-  return mesh;
-}
-const wood=0x846144,iron=0x514442,coal=0x282529;
-export function makeTerrain(scene,libs){
-  const rng=randomSource(19441229),rnd=(a,b)=>mix(a,b,rng());
-  const geo=makeScenery(),groups=new Map(),fires=[],scorch=[],shadows=[];
-  const floor=groundMesh(rng);scene.add(floor);
-  const scale=5.75;
-  const chunk=(x,z)=>{
-    const key=Math.floor(x/scale)*200+Math.floor(z/scale);
-    if(!groups.has(key))groups.set(key,new Shape(22,.077));
-    return groups.get(key);
-  };
-  const mark=(x,z,yaw,w,d,opacity=.65)=>shadows.push([x,z,yaw,w,d,opacity]);
-  function place(type,x,z,a=0,scale=1,pitch=0,roll=0,height=0){
-    const root=matrix(x,elevation(x,z)+height,z,a,pitch,roll,scale);
-    chunk(x,z).add(geo[type],root);
-    return root;
+  const here=(x,z)=>x>=loX&&x<hiX&&z>=loZ&&z<hiZ;
+  const mark=(x,z,yaw,w,d)=>shadows.push([x,z,yaw,w,d]);
+  const transform=(x,z,a=0,scale=1,pitch=0,roll=0,h=0)=>matrix(x,elevation(x,z)+h,z,a,pitch,roll,scale);
+  function place(type,x,z,...args){
+    const m=transform(x,z,...args);
+    cell(x,z).add(geo[type],m);
+    return m;
   }
-  for(let o of rubble){
-    let {kind,x,z,yaw:a,r}=o;
+  const band=getBand(indexAt(loZ+TILE/2));
+  for(let o of band.obstacles){
+    const {kind,x,z,yaw:a,r}=o;
+    if(!here(x,z))continue;
     if(kind==='wreck'){
-      place(kind,x,z,a,.96,rnd(-.126,.127),rnd(-.111,.134),-.22);
-      fires.push({x:x-Math.sin(a),z:z-Math.cos(a),h:1.39,r:1.03});
+      place(kind,x,z,a,.99,rnd(-.086,.087),rnd(-.136,.124),-.218);
+      fires.push({x:x-Math.sin(a),z:z-Math.cos(a),h:1.39,r:1.14});
       fires.push({x:x+.36,z:z+.125,h:1.9,r:.61});
-      scorch.push([x,z,3.6]);
     }else{
       place(kind,x,z,a);
-      if(kind==='bunker'&&x<0)place('flag',x+.31,z-.85,-.32,.825,0,0,2.23);
+      if(kind==='bunker'&&x<0&&z>-40)place('flag',x+.31,z-.85,-.26,.846,0,0,2.24);
+      if(kind==='stove'||kind==='spine')fires.push({x:x+.33,z:z+.61,h:kind==='stove'?.24:.99,r:kind==='stove'?.717:.553});
+      if(kind==='wagon'&&x<0&&x>-18)fires.push({x:x+.723,z:z-.4,h:2.6,r:1.16});
+      if(kind==='truck')for(let side of [-1,1]){
+        let b=new V(side*.816,1.35,2.284).applyMatrix4(transform(x,z,a));
+        beacons.push({x:b.x,z:b.z,y:b.y,a,r:1.54,beam:true});
+      }
+      if(kind==='nest'||kind==='spire'){
+        const eye=kind==='spire';
+        const b=new V(0,eye?1.91:2.02,eye?.86:0).applyMatrix4(transform(x,z,a));
+        beacons.push({x:b.x,z:b.z,y:b.y,a,r:eye?1.87:2.74,kind});
+      }
+      if(kind==='tower'){
+        place('flag',x+.91,z-.88,-.211,1.13,0,0,5.96);
+        beacons.push({x:x+.3,z:z-.26,y:5.18,a:Math.PI+(x<0?.281:-.281),r:2.89,beam:true});
+      }
     }
-    mark(x,z,a,kind==='sacks'?.6:r*1.32,r*1.5);
-    for(let j=0;j<(r>1.5?27:9);j++){
-      let g=rnd(0,TAU),dist=r*rnd(1,1.57);
-      let X=x+Math.sin(g)*dist,Z=z+Math.cos(g)*dist;
-      chunk(X,Z).box(kind==='wall'?0x86533a:j%2?0x695341:0x534a41,X,elevation(X,Z)+.053,Z,rnd(.1,.42),rnd(.07,.26),rnd(.09,.282),g,rnd(-.42,.33),rnd(-.21,.56));
+    mark(x,z,a,kind==='sacks'?.58:r*1.15,r*1.33);
+    for(let j=0;j<(r>1.5?14:3);j++){
+      let g=rnd(0,TAU),dist=r*rnd(1,1.61),X=x+Math.sin(g)*dist,Z=z+Math.cos(g)*dist;
+      cell(X,Z).box(kind==='wall'?0x86533a:j%2?0x544b48:0x3b3e42,X,elevation(X,Z)+.047,Z,rnd(.08,.42),rnd(.09,.26),rnd(.09,.282),g,rnd(-.42,.33),rnd(-.21,.56));
     }
   }
-  // Timbers along both sides of the communication trenches, supports and duckboards.
-  for(let {x,z,dx,dz,len,yaw} of segments){
-    let count=Math.ceil(len/.64),d=len/count;
+  for(let [name,x,z,a] of band.extras){
+    if(!here(x,z))continue;
+    place(name,x,z,a,name==='engine'?.75:name==='crate'?.858:1);
+    mark(x,z,a,.841,.79);
+    if(name==='engine'&&rng()<.38)fires.push({x,z,h:.42,r:.43});
+  }
+  for(let [x,z,a] of band.fallen){
+    if(!here(x,z))continue;
+    const m=transform(x,z,a,1,Math.PI*.508,rnd(-.29,.25),.198);
+    const g=cell(x,z);
+    poseSoldier((part,b)=>g.add(part,b,null,.689),libs,{kind:'soldier',dir:a,a,h:0,motion:0,walk:2,id:1},0,m,false,true);
+    g.add(libs.guns.ally.core,transform(x-.695,z-.281,a+.91,1,0,1.57,.114),null,.86);
+    mark(x+.9*Math.sin(a),z+.9*Math.cos(a),a,.679,1.52);
+    const pooled=0x52252b;
+    for(let j=0;j<6;j++){
+      const u=x+Math.sin(a)*.915+rnd(-.47,.47),v=z+Math.cos(a)*.915+rnd(-.37,.34);
+      g.oval(pooled,u,elevation(u,v)+.019,v,rnd(.057,.372),.029,rnd(.049,.372),a,0,0,0);
+    }
+  }
+  // Broken planks and parallel timber revetments. Piece limits are global
+  // (not tile-local) so a bend can continue through a streaming boundary.
+  for(let {x,z,dx,dz,len,yaw} of band.segments){
+    const count=Math.ceil(len/.684),d=len/count;
     for(let i=0;i<count;i++){
-      let px=x+dx*(i+.5)*d,pz=z+dz*(i+.5)*d,h=elevation(px,pz);
-      let g=chunk(px,pz);
-      if(rng()<.89)g.box(tint(wood,rnd(.68,1.18)),px,h+.058,pz,rnd(1.12,1.52),.114,d*.927,yaw+rnd(-.05,.05),rnd(-.088,.088));
+      const px=x+dx*(i+.5)*d,pz=z+dz*(i+.5)*d;
+      if(!here(px,pz))continue;
+      let h=elevation(px,pz),g=cell(px,pz);
+      if(rng()<.93)g.box(tint(wood,rnd(.7,1.18)),px,h+.058,pz,rnd(1.12,1.57),.103,d*.951,yaw+rnd(-.04,.04),rnd(-.056,.056));
       for(let v of [-1,1]){
-        const cx=px+v*dz*.879,cz=pz-v*dx*.879;
-        if(ditch(cx,cz)<.69)continue;
-        if(i%4===1)g.rod(0x52392b,[cx-v*dz*.062,h,cz+v*dx*.062],[cx,h+1.147,cz],.095,.071,5);
-        g.box(0x624431,cx,h+.539,cz,.122,.976,d+.05,yaw,0,rnd(-.1,.1));
+        const cx=px+v*dz*.883,cz=pz-v*dx*.883;
+        if(ditch(cx,cz)<.673)continue;
+        if(i%4===1)g.rod(0x342e2a,[cx-v*dz*.074,h-.04,cz+v*dx*.074],[cx,h+1.317,cz],.096,.076,5);
+        g.box(0x503b32,cx,h+.539,cz,.125,1.021,d+.05,yaw,0,rnd(-.082,.071));
         if(i%2===0)for(let j=0;j<2;j++){
-          g.box(j?0x8e6346:0x704831,cx+v*dz*.133+dx*d*.42,h+.678+j*.273,cz-v*dx*.133+dz*d*.42,.232,.223,d*1.98,yaw,rnd(-.066,.066));
+          const X=cx+v*dz*.143+dx*d*.42,Z=cz-v*dx*.143+dz*d*.42;
+          g.box(j?0x87644c:0x69503e,X,h+.668+j*.256,Z,.232,.22,d*1.98,yaw,rnd(-.056,.061));
+          if(j&&band.i<3&&rng()<.57)g.box(0xb4bab0,X,h+1.056,Z,.253,.079,d*1.418,yaw);
         }
       }
     }
   }
-  const corpse=(x,z,a)=>{
-    const m=matrix(x,elevation(x,z)+.184,z,a,Math.PI*.49,rnd(-.33,.36));
-    poseSoldier((g,b)=>chunk(x,z).add(g,b,null,.68),libs,{kind:'soldier',dir:a,a,h:0,motion:0,walk:2,id:1},0,m,false,true);
-    chunk(x,z).add(libs.guns.ally.core,matrix(x-.695,elevation(x-.695,z)+.071,z-.281,a+.91,0,1.57),null,.87);
-    mark(x+.9*Math.sin(a),z+.9*Math.cos(a),a,.66,1.56,.79);
-  };
-  for(let [x,z,a] of [[2.93,-2.1,.93],[-5.1,5.26,-1.06],[12.7,-6.6,.61],[-11.5,-11.88,1.7],[2.28,15,-1.36],[24,7.2,2.16],[-19,-9,-.84],[-11,12.5,-1],[11.9,25,-2.9],[-4.8,-19,1.56]])corpse(x,z,a);
-  for(let [x,z,a] of [[-6,-4.8,1.14],[5.4,6.24,.22],[15,15,.176],[-21,14,-1.21],[-24,-15,-2.51],[7.9,-18,.72],[-11,21,.17],[22,-18,.91],[13,-1.9,.1]]){
-    place('engine',x,z,a,.8);
-    mark(x,z,a,1.42,1.17);scorch.push([x,z,1.89]);
-    if(rng()>.4)fires.push({x,z,h:.42,r:.48});
-  }
-  for(let [x,z] of [[-6.1,.67],[7.1,-1.64],[-.86,4.61],[-4.84,-5.53],[9.67,10.17],[-13,13],[-12,1.6],[1.4,-11.9],[10.1,-13],[17,15],[22,6],[24,-26],[-11,22.23]]){
-    place('crate',x,z,rnd(-.7,.7),.803);
-    mark(x,z,0,.88,.71);if(rng()<.6)place('crate',x+.613,z+.483,rnd(.2,.89),.65,.04,.16);
-  }
-  for(let j=0;j<178;j++){
-    let x=rnd(-40,40),z=rnd(-40,40);
-    if(!clearSpot(x,z,1)||ditch(x,z)<1.84||sq(x,z)<98||Math.max(Math.abs(x),Math.abs(z))<24&&rng()<.7)continue;
-    place(rng()<.5?'tree':'stub',x,z,rnd(0,TAU),rnd(.64,1.27),rnd(-.21,.152),rnd(-.16,.18));
-    mark(x,z,0,.51,.82);
-  }
-  // Stretches of damaged power line.
-  for(let line of [[[-18,18],[-12,12],[-3.5,9.16],[3.69,9.26]],[[26,-2],[21,-8],[16,-13],[9,-19]],[[2.5,-12.6],[-5.5,-15.8],[-13.1,-16.7],[-20.6,-14.5]]]){
+  for(let line of band.lines){
     let prev;
     for(let [x,z] of line){
-      let m=place('pole',x,z,.41,.956,rnd(-.092,.091),rnd(-.25,.25));
+      const m=transform(x,z,.312,.955,.059*Math.sin(x),.165*Math.cos(z));
+      if(here(x,z))cell(x,z).add(geo.pole,m);
       if(prev)for(let v of [-1,1]){
-        let a=new T.Vector3(.652*v,3.493,0).applyMatrix4(prev),b=new T.Vector3(.652*v,3.493,0).applyMatrix4(m),l=a;
+        const a=new V(.652*v,3.493,0).applyMatrix4(prev),b=new V(.652*v,3.493,0).applyMatrix4(m);
+        let l=a;
         for(let k=1;k<=7;k++){
-          let next=a.clone().lerp(b,k/7);next.y-=.807*Math.sin(k*Math.PI/7);
-          chunk(x,z).rod(coal,l.toArray(),next.toArray(),.018,.018,3,true);l=next;
+          const next=a.clone().lerp(b,k/7);next.y-=.816*Math.sin(k*Math.PI/7);
+          if(here(l.x,l.z))cell(l.x,l.z).rod(coal,l.toArray(),next.toArray(),.018,.018,3,true);
+          l=next;
         }
       }
       prev=m;
     }
   }
-  // Tank tracks gouged into the dirt.
-  for(let [sx,sz,a,length] of [[6,-4,2.12,16],[-10,9,1.29,16],[10,-15,1.57,25],[4,23,1.46,16]]){
-    for(let i=0;i<length*3;i++)for(let v of [-1,1]){
-      let x=sx-i*.33*Math.sin(a)+v*Math.cos(a)*.983,z=sz-i*.33*Math.cos(a)-v*Math.sin(a)*.983;
-      if(ditch(x,z)<1.817||rng()<.29)continue;
-      chunk(x,z).box(0x675547,x,elevation(x,z)+.006,z,rnd(.38,.567),.022,.092,a+rnd(-.12,.12));
+  // Sunken train tracks, a damaged crossover and a timber pedestrian path.
+  if(band.i===1){
+    const a=Math.atan2(1,.32);
+    for(let j=-61;j<=61;j++){
+      let x=j*.689,z=railZ(x);
+      if(!here(x,z))continue;
+      const g=cell(x,z);
+      if(Math.abs(x)<3.3||rng()<.92)g.box(wood,x,.127,z,2.48,.111,.277,a+rnd(-.041,.041));
+      for(let side of [-1,1]){
+        const u=x+side*.247,v=z-side*.769;
+        g.box(coal,u,.19,v,.136,.116,.748,a);
+        g.box(iron,u,.263,v,.144,.044,.741,a);
+      }
+      if(Math.abs(x)<2.47)g.box(0x90826b,x,.233,z,1.456,.091,.646,a);
     }
   }
-  // No-man's-land and a visible wire perimeter.
-  for(let k=0;k<4;k++){
-    let a=TAU*k/4,v=Math.sin(a),w=Math.cos(a);
-    for(let i=-33;i<=33;i+=3){
-      const x=v*(LIMIT+.84)+w*i,z=w*(LIMIT+.84)-v*i,g=chunk(x,z);
-      g.rod(wood,[x,elevation(x,z)-.3,z],[x+.1,elevation(x,z)+1.52,z],.117,.073,5);
-      if(i%2===0)g.box(0xc13b20,x+.054,elevation(x,z)+1.201,z,.376,.254,.137,a,0,.193);
-      for(let h of [.61,1.022]){
-        let b=[x,elevation(x,z)+h,z],end=[x+3*w,elevation(x+3*w,z-3*v)+h,z-3*v];
-        g.rod(coal,b,end,.033,.033,4);
-      }
-      for(let j=0;j<3;j++)g.rod(iron,[x+j*w,.88,z-j*v],[x+(j+.25)*w,1.204,z-(j+.25)*v],.042,0,4);
-      if(rng()>.28){
-        let c=x+v*rnd(4,7),d=z+w*rnd(4,7);
-        place(jumble(i),c,d,a+rnd(-1,1),rnd(1.1,1.78));
-      }
-    }
-  }
-  function jumble(i){return i%2?'wall':'stub'}
-  // Grass, stones, ash, scattered boards. Batches are culled as entire field sectors.
-  for(let k=0;k<3960;k++){
-    let x=rnd(-33,33),z=rnd(-33,33),h=elevation(x,z);
-    if(ditch(x,z)<1.38)continue;
-    let g=chunk(x,z),f=rng();
-    if(f<.31){
-      let hue=rng()>.65?0x897327:rng()>.53?0xc6a249:0x5d6334;
+  if(band.i===-1){
+    if(here(0,46.28))place('barrier',0,46.28,0);
+    for(let i=-10;i<=10;i++)if(Math.abs(i)>1){
+      const x=i*3,z=46.5;if(!here(x,z))continue;
+      const g=cell(x,z);
       for(let j=0;j<6;j++){
-        let size=rnd(.226,.558),u=x+rnd(-.193,.194),w=z+rnd(-.176,.176);
-        g.tri([u-.054,h-.057,w],[u+.035,h-.044,w+.034],[u+rnd(-.249,.266),h+size,w+.074],hue,true);
+        g.box(j%2?0x4d4d47:0x58574b,x-1.254+j*.5,1,z,.478,2.12+rnd(-.046,.17),.136);
       }
-    }else if(f<.87){
-      let r=rnd(.035,.149),d=rnd(.52,1.711);
-      const c=k%3?0x736451:0xb09b74;
-      const a=[x+r*d,h-.006,z+r*.381],b=[x-r*d*.61,h-.012,z+r],u=[x-r*d,h-.011,z-r*.51],v=[x+r*d*.577,h-.016,z-r],q=[x,h+.64*r,z];
+      for(let y of [.427,1.722])g.box(wood,x,y,z-.089,3,.149,.155);
+      g.box(snow,x,2.139,z,3,.113,.245);
+      if(i%3===0)place('hedgehog',x,44.58,.27);
+    }
+    for(let x of [-15,-9,1,6,11,23])if(here(x,53)){
+      place(x===6?'tent':'truck',x,53,3.079+(x%2)*.18);
+    }
+  }
+  for(let j=0;j<48;j++){
+    const z=loZ+j*TILE/48,cx=road(z),a=Math.atan((road(z+.1)-road(z-.1))/.2);
+    if(z>46||z< -141)continue;
+    for(let v of [-1,1]){
+      const x=cx+v*.97;
+      if(!here(x,z)||ditch(x,z)<1.35||rng()<(z<0?Math.min(.94,.245-z*.0061):.147))continue;
+      cell(x,z).box(0x454951,x,elevation(x,z)+.019,z,rnd(.31,.468),.033,.114,a+rnd(-.07,.08));
+    }
+  }
+  for(let [x,z,r] of band.craters){
+    if(!here(x,z))continue;
+    let g=cell(x,z);
+    for(let j=0;j<18;j++){
+      const a=TAU*j/18,d=r*rnd(.791,1.101),cx=x+d*Math.sin(a),cz=z+d*Math.cos(a);
+      g.oval(j%3===0?0x45454a:0x585252,cx,elevation(cx,cz)+.023,cz,r*rnd(.054,.197),r*rnd(.03,.081),r*rnd(.064,.141),a,0,0,0);
+    }
+    const y=elevation(x,z)+.077;
+    g.rod(band.i>3?0x381621:0x445463,[x,y-.16,z],[x,y,z],r*.354,r*.43,11);
+    g.rod(band.i>3?markLight:0x71858c,[x+.04,y,z-.081],[x+.04,y+.017,z-.081],r*.317,r*.315,11);
+  }
+  return {groups,cell,shadows,fires,beacons,rng,rnd,band,place,mark,here,loX,loZ,hiX,hiZ};
+}
+function scatter(t){
+  const {band,rng,rnd,cell,loX,loZ,hiX,hiZ,place,mark,here}=t;
+  const near=Math.abs(loX+TILE/2)<=35;
+  // The road ends at a real fence in the south. To the north the wire follows
+  // the sides of the embankment only, leaving the front open indefinitely.
+  for(let side of [-1,1]){
+    const x=side*(WIDTH+.79);
+    if(!(x>=loX&&x<hiX))continue;
+    for(let j=0;j<8;j++){
+      const z=loZ+j*TILE/8;if(z>REAR+1)continue;
+      const h=elevation(x,z),g=cell(x,z);
+      g.rod(wood,[x,h-.288,z],[x+.068,h+1.571,z],.106,.077,5);
+      if(j%2===0)g.box(0xc43828,x+.049,h+1.211,z,.148,.177,.393,.182,.136);
+      for(let y of [.539,1.103])g.rod(coal,[x,h+y,z],[x,elevation(x,z+TILE/8)+y,z+TILE/8],.033,.033,4);
+      for(let k=0;k<3;k++)g.rod(iron,[x,h+.832,z+k*.831],[x,h+1.25,z+k*.831+.222],.039,0,4);
+    }
+  }
+  const forest=band.i===2||band.zone==='grove';
+  for(let j=0;j<(forest?29:near?14:8);j++){
+    let x=rnd(loX,hiX),z=rnd(loZ,hiZ);
+    if(Math.abs(x)<(forest?3.48:12.54)||!clearSpot(x,z,1.2)||ditch(x,z)<1.67||Math.abs(x)<23&&!forest&&rng()<.62)continue;
+    let kind=band.i<=0?'pine':band.zone==='grove'?'birch':band.i<=2&&rng()<.32?'birch':band.i>3&&rng()<.42?'spine':rng()<.5?'stub':'tree';
+    let h=forest&&Math.abs(x)<25?rnd(.36,.71):rnd(.697,1.31);
+    place(kind,x,z,rnd(0,TAU),h,rnd(-.168,.177),rnd(-.16,.17));
+    mark(x,z,0,.522,.918);
+  }
+  // Jagged overpainted ice floes and chopped planks rather than small noisy
+  // tufts everywhere. Leave the centre lane clear for targets and loot.
+  for(let j=0;j<(near?138:33);j++){
+    const x=rnd(loX,hiX),z=rnd(loZ,hiZ),y=elevation(x,z),g=cell(x,z),k=rng();
+    if(ditch(x,z)<1.43||j%3!==1&&Math.abs(x-road(z))<1.64)continue;
+    if(k<.19){
+      const hue=band.i>3?0x692333:rng()>.5?0x6d604a:0x8d8171;
+      for(let i=0;i<5;i++){
+        const a=x+rnd(-.218,.248),b=z+rnd(-.187,.176);
+        g.tri([a-.055,y-.033,b],[a+.041,y-.039,b+.054],[a-rnd(.042,.233),y+rnd(.167,.489),b+.078],hue,true);
+      }
+    }else if(k<.84){
+      let r=rnd(.047,.176),w=rnd(.76,1.87);
+      const c=band.i<=2&&j%3===0?snow:j%3?0x4d4c50:0x756054;
+      const a=[x+r*w,y+.002,z+r*.381],b=[x-r*w*.61,y-.018,z+r],u=[x-r*w,y-.022,z-r*.51],v=[x+r*w*.577,y-.029,z-r],q=[x,y+.84*r,z];
       g.tri(a,q,b,c);g.tri(b,q,u,c);g.tri(u,q,v,c);g.tri(v,q,a,c);
-    }else if(f<.964)g.box(k%2?0x765539:0x5c493a,x,h+.041,z,rnd(.07,.259),.091,rnd(.168,1.17),rng()*TAU,rnd(-.154,.169),rng()*.42);
-    else g.oval(k%3?0x554b43:0x685855,x,h,z,.248,.184,.306,rng()*TAU,0,0,0);
+    }else if(k<.97)g.box(j%2?0x765539:0x443934,x,y+.046,z,rnd(.082,.238),.096,rnd(.223,1.114),rng()*TAU,rnd(-.154,.169),rng()*.42);
+    else g.oval(0x564d4b,x,y,z,.284,.222,.251,rng()*TAU,0,0,0);
   }
-  for(const [x,z,r] of craters){
-    const g=chunk(x,z),y=elevation(x,z)+.063;
-    for(let j=0;j<33;j++){
-      let a=TAU*j/33,d=r*rnd(.731,1.12),cx=x+d*Math.sin(a),cz=z+d*Math.cos(a);
-      g.oval(j%4===0?0x484141:0x604e40,cx,elevation(cx,cz)+.021,cz,r*rnd(.051,.19),r*rnd(.024,.085),r*rnd(.044,.129),a,0,0,0);
+  if(band.i>2){
+    // Lava channels grow into the landscape from hairline cracks.
+    const wide=band.i>3,ice=band.zone==='grove'||band.zone==='gate';
+    for(let j=0;j<(wide?8:3);j++){
+      let x=rnd(loX,hiX),z=rnd(loZ,hiZ),a=rnd(0,TAU);
+      if(!clearSpot(x,z,1))continue;
+      let g=cell(x,z);
+      for(let q=0;q<11;q++){
+        a+=rnd(-.768,.696);
+        const u=x+Math.sin(a)*.628,w=z+Math.cos(a)*.628;
+        if(!here(u,w))break;
+        const r=(wide?.132:.069)*(1-q*.066),h=elevation(x,z)+.023,h2=elevation(u,w)+.024;
+        g.rod(0x2a1420,[x,h,z],[u,h2,w],r*1.832,r*1.612,4);
+        g.rod(ice?j%3===0?0xadfbff:0x05abc3:j%3===0?0xffad34:0xff3313,[x,h+r*1.469,z],[u,h2+r*1.46,w],r*.73,r*.616,4);
+        x=u;z=w;
+      }
     }
-    for(let j=0;j<7;j++){
-      let a=rnd(0,TAU),d=r*rnd(.113,.819),cx=x+d*Math.sin(a),cz=z+d*Math.cos(a);
-      g.rod(0x433e35,[cx,elevation(cx,cz)-.062,cz],[cx+rnd(-.17,.17),elevation(cx,cz)+rnd(.13,.59),cz-.057],.067,.021,4);
-    }
-    g.rod(0x465054,[x,y-.22,z],[x,y,z],r*.252,r*.422,13);
-    g.rod(0x536064,[x+.04,y,z-.081],[x+.04,y+.011,z-.081],r*.291,r*.294,11);
   }
-  const groups3D=groupScene(scene,groups,libs.material);
-  return {floor,groups3D,fires,shadows,scorch};
+}
+export function prepareGeometry(){
+  return {...makeScenery(),...landmarks()};
+}
+export function buildTile(x,z,geo,libs){
+  const floor=groundTile(x,z);
+  const detail=populate(x,z,geo,libs);
+  scatter(detail);
+  const {fires,shadows,beacons}=detail;
+  return {floor,fires,shadows,beacons,sector:packSector(detail.groups)};
+}
+export function makeTerrain(scene,libs,look){
+  let geo=null;
+  const ground=makeGroundMaterial(look);
+  const scenery=printShader(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),look);
+  const low=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
+  const tiles=new Map(),fires=[],shadows=[],beacons=[],parts=[];
+  const last=new V(999,999,999),box=new T.Box3();
+  let prev='',mode='',aspect=0,queue=[],created=0;
+  let background=0;
+  function mount(x,z){
+    let data=takeTile(x,z);
+    if(data)background++;
+    else data=buildTile(x,z,geo??=prepareGeometry(),libs);
+    const floor=mountFloor(x,z,data.floor,ground);
+    scene.add(floor);
+    const {fires,shadows,beacons}=data;
+    const parts=mountSector(scene,data.sector,scenery,low);
+    tiles.set(x+'_'+z,{x,z,floor,fires,shadows,beacons,parts});
+    created++;
+  }
+  function sync(){
+    for(let a of [parts,fires,shadows,beacons])a.length=0;
+    for(let t of tiles.values()){
+      parts.push(...t.parts);fires.push(...t.fires);shadows.push(...t.shadows);beacons.push(...t.beacons);
+    }
+  }
+  function update(v){
+    const {cx:x,cz:z,radiusX:rx,radiusZ:rz,camera,frustum,level}=v;
+    const x1=tileX(x-rx*1.35-11),x2=tileX(x+rx*1.35+11),z1=tileZ(z-rz*1.45-12),z2=Math.min(3,tileZ(z+rz+12));
+    const token=x1+'_'+x2+'_'+z1+'_'+z2;
+    let changed=false;
+    if(prev!==token){
+      prev=token;queue=[];
+      for(const [k,t] of tiles){
+        if(t.x<x1||t.x>x2||t.z<z1||t.z>z2){
+          t.floor.geometry.dispose();scene.remove(t.floor);for(let part of t.parts)part.dispose();
+          tiles.delete(k);changed=true;
+        }
+      }
+      for(let ix=x1;ix<=x2;ix++)for(let iz=z1;iz<=z2;iz++){
+        if(!tiles.has(ix+'_'+iz))queue.push([ix,iz]);
+      }
+      const d=([a,b])=>sq(a*TILE-x,(b+.5)*TILE-z);
+      queue.sort((a,b)=>d(a)-d(b));prepareTiles(queue);
+    }
+    // The first frame and a load at a distant checkpoint need all visible
+    // tiles immediately. Normal travel only prewarms a single tile per frame.
+    if(queue.length){
+      let count=0;
+      for(let j=0;j<queue.length;){
+        let [tx,tz]=queue[j];
+        box.min.set((tx-.5)*TILE-3,-1.6,tz*TILE-3);
+        box.max.set((tx+.5)*TILE+3,6.72,(tz+1)*TILE+3);
+        const urgent=frustum.intersectsBox(box);
+        if(urgent||count<1&&(!streaming()||prepared(tx,tz))){
+          mount(tx,tz);queue.splice(j,1);changed=true;count++;
+        }else j++;
+      }
+    }
+    if(changed)sync();
+    if(!changed&&last.distanceToSquared(camera.position)<1.98&&mode===level&&aspect===camera.aspect)return;
+    last.copy(camera.position);mode=level;aspect=camera.aspect;
+    for(let t of tiles.values())t.floor.cover(frustum);
+    for(let part of parts)part.update(camera.position,frustum,level==='eco');
+  }
+  return {update,groups3D:{parts},fires,shadows,beacons,tiles,ground,scenery,get created(){return created},get async(){return background}};
 }

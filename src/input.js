@@ -57,7 +57,7 @@ export class Controls {
     let frac=s.abs?1:bound((r/s.r-.12)/.88,0,1);
     if(s.key==='aim'){
       s.manual=!s.auto&&(r>s.r*.24||s.abs);
-      if(s.manual)s.yaw=angle(dx,dz/.798);
+      if(s.manual)s.yaw=angle(dx,dz/.751);
       else frac=0;
     }
     s.dx=frac*dx/(r||1);s.dz=frac*dz/(r||1);
@@ -65,7 +65,7 @@ export class Controls {
   }
   up(e,completed){
     let s=this.sticks.get(e.pointerId);if(!s)return;
-    if(completed&&s.key==='aim'&&!s.sampled)this.tap={manual:s.manual,yaw:s.yaw};
+    if(completed&&this.active()&&s.key==='aim'&&!s.sampled)this.tap={manual:s.manual,yaw:s.yaw};
     this.sticks.delete(e.pointerId);
     s.el.classList.remove('engaged');s.el.lastElementChild.style.transform='';
   }
@@ -84,8 +84,13 @@ export class Controls {
     let jump=this.jump;this.jump=false;
     this.i={x,z,trigger,manual,yaw,jump};return this.i;
   }
-  clear(){
-    for(let pointerId of this.sticks.keys())this.up({pointerId},false);
-    this.keys.clear();this.jump=false;this.tap=null;this.i=freshInput();
+  clear(held=false){
+    // Picking up a gun is involuntary. Keep fingers that are still touching
+    // their stick captured through the choice, obeying releases in the panel.
+    if(!held){
+      for(let pointerId of this.sticks.keys())this.up({pointerId},false);
+      this.keys.clear();
+    }
+    this.jump=false;this.tap=null;this.i=freshInput();
   }
 }
