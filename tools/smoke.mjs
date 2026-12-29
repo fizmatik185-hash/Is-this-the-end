@@ -380,7 +380,7 @@ async function release(url,offline=false){
     const count=await p.evaluate(async()=>{let cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).length});
     assert.ok(count>=40);
     await p.context().setOffline(true);
-    for(const page of ['winter.html','squad.html']){
+    for(const page of ['winter.html','squad.html','looks.html']){
       await p.goto(baseURL+page);await p.waitForSelector('[data-action="hq/drill"]');
     }
   }

@@ -139,6 +139,14 @@ export class Batch {
     this.scene.add(m);
     return m;
   }
+  remove(geo){
+    const slot=this.entries.get(geo);
+    if(!slot)return;
+    slot.mesh.removeFromParent();slot.mesh.dispose();
+    this.entries.delete(geo);
+    const i=this.active.indexOf(slot);
+    if(i>=0)this.active.splice(i,1);
+  }
   start(){
     for(const slot of this.active){
       slot.mesh.count=0;slot.mesh.visible=false;

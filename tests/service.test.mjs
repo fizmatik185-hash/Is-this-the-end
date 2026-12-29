@@ -20,15 +20,17 @@ function careerWithEverything(){
   return c;
 }
 test('career rewards cover every new skin and every gene exactly once',()=>{
-  assert.equal(medals.length,18);
+  assert.equal(medals.length,31);
+  assert.equal(Object.keys(skins).length,24);
   assert.equal(new Set(medals.map(m=>m.id)).size,medals.length);
   const fresh=profile(),veteran=careerWithEverything();
   assert.equal(medalsWon(veteran).length,medals.length);
   for(const [category,set] of [['skin',skins],['mutation',anomalies]]){
     for(const k of Object.keys(set)){
-      assert.equal(allowed(fresh,category,k),k==='field');
+      const free=category==='skin'&&['field','tanker','scout'].includes(k);
+      assert.equal(allowed(fresh,category,k),free);
       assert.ok(allowed(veteran,category,k));
-      assert.equal(medals.filter(m=>m[category]===k).length,k==='field'?0:1);
+      assert.equal(medals.filter(m=>m[category]===k).length,free?0:1);
     }
   }
   assert.equal(profile({partner:'__proto__',skin:'swarm'}).skin,'field');

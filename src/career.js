@@ -1,20 +1,11 @@
+import {starterSkins} from './wardrobe.js';
+export {skins} from './wardrobe.js';
 // Campaign totals are monotone. An individual save carries its baseline and
 // contribution, so a reload (including a crash between writes) never pays twice.
 export const partners={
   medic:{name:'Зоя',job:'Санинструктор',icon:'health',color:'#86f5b4',desc:'Перевязывает раненых рядом. По приказу лечит отряд и поднимает бойцов.',skill:'Перевязка'},
   gunner:{name:'Грач',job:'Пулемётчик',icon:'gun',color:'#ffcd79',desc:'Бьёт очередями. По приказу 9 с поливает врагов огнём и сковывает их.',skill:'Подавление'},
   sapper:{name:'Крот',job:'Сапёр',icon:'burst',color:'#85deff',desc:'Оставляет мины. По приказу подрывает заряды под пятью целями.',skill:'Подрыв'}
-};
-export const skins={
-  field:{name:'Громов',icon:'star',palette:[0x999344,0x776434,0x596335,0xff2c17,0xffad19],story:'Шинель, стальная каска и красный шарф.'},
-  snow:{name:'Белая мгла',icon:'ground',palette:[0xe1ebde,0x8899a1,0xcedbdd,0x15c3f2,0x81fdff],story:'Зимний маскхалат разведчика с меховым капюшоном.'},
-  signal:{name:'Связист',icon:'tower',palette:[0x316e77,0x244458,0x284556,0xffae2c,0xffbd42],story:'Шлемофон, полевая рация и катушка кабеля.'},
-  sailor:{name:'Морпех',icon:'shield',palette:[0x173853,0x1f3345,0x13223d,0x65d9ff,0xd6edff],story:'Бескозырка, тельняшка и бушлат бойца морской пехоты.'},
-  pilot:{name:'Лётчик',icon:'flare',palette:[0x79513a,0x563827,0x422f28,0xffe39f,0xffb148],story:'Кожаная куртка с меховым воротником и лётный шлем.'},
-  ash:{name:'Уголь',icon:'burst',palette:[0x393840,0x202333,0x282c31,0xff451a,0xff4213],story:'Тяжёлая кираса из обшивки сгоревшего танка.'},
-  medic:{name:'Красный крест',icon:'health',palette:[0xe6bc81,0x764f41,0xe6e2ce,0x9cff93,0x8bffe1],story:'Полевой хирург со скаткой бинтов и санитарной сумкой.'},
-  swarm:{name:'Хозяин улья',icon:'bio',palette:[0x68394d,0x433349,0x612940,0xbaff28,0xc6ff21],story:'Панцирь царицы пророс сквозь китель и каску.'},
-  abyss:{name:'Затмение',icon:'eye',palette:[0x302457,0x211939,0x332440,0xff59b6,0xf488ff],story:'За разломом над головой бойца взошло второе солнце.'}
 };
 export const anomalies={
   orbit:{name:'Венец пил',icon:'rotate',color:'#ffbc68',info:'Три костяные пилы кружат вокруг тебя. Подводи кольцо к врагам.'},
@@ -46,7 +37,20 @@ export const medals=[
   ['fly','Падение Ковчега','Сбей Ковчег','arks',1,null,'air'],
   ['siege','На связи','Победи в операции «Последний эфир»','siege',1,'sailor'],
   ['raid','Путь домой','Победи в операции «По ту сторону»','raid',1,'pilot'],
-  ['black','За чертой','Выживи 15 минут в одном бою','seconds',900,'abyss']
+  ['black','За чертой','Выживи 15 минут в одном бою','seconds',900,'abyss'],
+  ['command','Голос командира','Отдай 6 боевых приказов','orders',6,'officer'],
+  ['fire','Плотный огонь','Уничтожь 75 врагов','kills',75,'torch'],
+  ['isolation','Контакт','Соедини 6 форм за бой','forms',6,'hazard'],
+  ['beyond','Погружение','Пройди за один бой 450 м','best',450,'deep'],
+  ['relay','Замкнутая цепь','Свяжись с 5 живыми постами','posts',5,'tesla'],
+  ['space','Предельная высота','Сбей два Ковчега','arks',2,'cosmos'],
+  ['watch','Заступаю на пост','Отбей суммарно 20 волн','clears',20,'bronze'],
+  ['ice','Сквозь пургу','Продержись 7 минут в одном бою','seconds',420,'frost'],
+  ['pack','Вожак стаи','Уничтожь с помощью напарников 120 врагов','team',120,'wolf'],
+  ['omen','Добрая весть','Выполни 4 полевых задания','missions',4,'raven'],
+  ['fang','Коллекционер','Уничтожь троих боссов','bosses',3,'skull'],
+  ['inferno','Через пламя','Уничтожь 750 врагов','kills',750,'fiend'],
+  ['sunrise','До рассвета','Отбей 15 волн за бой','longest',15,'dawn']
 ].map(([id,name,task,stat,n,skin,mutation])=>({id,name,task,stat,n,skin,mutation}));
 export const skills={
   body:{name:'Выносливость',icon:'heart',info:'+8 к начальному здоровью',max:5},
@@ -61,7 +65,7 @@ const bestKeys=['forms','best','combo','seconds','longest'];
 const safe=x=>Number.isSafeInteger(x)&&x>=0?x:0;
 export const unlock=(kind,id)=>typeof id==='string'?medals.find(m=>m[kind]===id):undefined;
 export function allowed(c,kind,id){
-  if(kind==='skin'&&id==='field')return true;
+  if(kind==='skin'&&starterSkins.includes(id))return true;
   const m=unlock(kind,id);
   return !!m&&c.stats[m.stat]>=m.n;
 }

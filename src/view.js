@@ -1,8 +1,9 @@
 import * as T from 'three';
 import {matrix,child,Batch,lit} from './geometry.js';
 import {buildSoldier,poseSoldier} from './soldier.js';
+import {makeScarf} from './cloth.js';
 import {inspectScene,inspect} from './inspection.js';
-import {armory} from './arms.js';
+import {armory,buildWeapon} from './arms.js';
 import {modules} from './grafts.js';
 import {buildMonsters,poseMonster} from './monsters.js';
 import {tank,plane,poseVehicle} from './vehicles.js';
@@ -40,8 +41,11 @@ function soldierMaterial(look){
   m.userData.lead=true;
   return m;
 }
-export function models(){
-  return {material:material(),hero:buildSoldier(true),soldier:buildSoldier(false),guns:armory(),foes:buildMonsters(),tank:tank(),plane:plane()};
+function previewModels(){
+  return {material:material(),hero:buildSoldier(true),guns:{rifle:buildWeapon('rifle')}};
+}
+export function models(libs=previewModels()){
+  return Object.assign(libs,{soldier:buildSoldier(false),guns:armory(libs.guns),foes:buildMonsters(),tank:tank(),plane:plane()});
 }
 function lights(scene,shadow){
   const sky=new T.HemisphereLight(LIGHTS[1],LIGHTS[2],1);
@@ -58,29 +62,58 @@ const levels={eco:{ratio:1,area:520000},normal:{ratio:1.53,area:1024000},high:{r
 export class View {
   constructor(canvas,settings){
     this.canvas=canvas;this.settings=settings;
-    this.renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:false,stencil:false});
+    this.renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:false,stencil:false});
     this.renderer.setClearColor(0x8d6857);
     this.renderer.shadowMap.type=T.BasicShadowMap;
     this.frustum=new T.Frustum();this.boundsSphere=new T.Sphere();this.clipMat=new T.Matrix4();this.iter=0;
-    this.libs=models();this.libs.grafts=modules(this.libs.guns);this.look=makeLook();
+    this.libs=previewModels();this.libs.flow=makeScarf();this.look=makeLook();
     printShader(this.libs.material,this.look,true);
     this.lead=soldierMaterial(this.look);
+    this.costumes=new Set();
+    this.libs.touchSuit=id=>{
+      if(this.currentSuit===id)return;
+      this.currentSuit=id;
+      this.costumes.delete(id);this.costumes.add(id);
+      // A thumbnail sheet is permanent. In 3D retain the base soldier and
+      // the four most recently worn suits, even after a tour of the album.
+      if(this.costumes.size>4)this.releaseSuit(this.costumes.values().next().value);
+    };
     this.scene=new T.Scene();
     this.scene.fog=new T.Fog(0xc59572,20,50);
     this.camera=new T.PerspectiveCamera(43,1,.3,96);
     this.batch=new Batch(this.scene,this.libs.material);
-    this.fx=new Effects(this);
+    this.fx=null;
     this.lights=lights(this.scene,true);
     this.cx=this.cz=this.cy=0;this.autoLevel='normal';this.scale=1;this.avg=0;this.frames=0;
     this.resetQuality();
     this.terrain=null;this.gameCreated=false;
+  }
+  prepareCombat(){
+    // Opening the main menu should not construct enemies, vehicles, terrain
+    // or the remaining fifteen guns. The world reuses the preview's soldier.
+    if(this.fx)return;
+    models(this.libs);
+    this.libs.grafts=modules(this.libs.guns);
+    this.fx=new Effects(this);
+  }
+  releaseSuit(id){
+    const name='hero-'+id,kit=this.libs[name];
+    if(!kit)return;
+    const dispose=g=>{
+      if(!g?.isBufferGeometry)return;
+      this.batch.remove(g);this.demoBatch?.remove(g);this.rig?.batch.remove(g);g.dispose();
+    };
+    for(const part of Object.values(kit))dispose(part);
+    for(const part of Object.values(kit.rifle||{}))dispose(part);
+    this.costumes.delete(id);
+    delete this.libs[name];
   }
   releaseBuffers(){
     // A restored WebGL context has a new owner for every GPU handle. Remove
     // Three's old disposal listeners now, including the hidden quality variant.
     // Typed arrays remain available for the first frame after restoration.
     for(const part of this.terrain?.groups3D.parts||[])part.release();
-    for(const scene of [this.scene,this.demo]){
+    for(const scene of [this.scene,this.demo,this.rig?.scene]){
       scene?.traverse(o=>{
         o.geometry?.dispose();
         if(o.isInstancedMesh)o.dispose();

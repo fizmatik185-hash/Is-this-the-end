@@ -1,3 +1,4 @@
+import {portrait} from './wardrobe.js';
 import {icon as I} from './icons.js';
 import {btn,primary,iconBtn,fmt,clock,num} from './layout.js';
 import {skills,medals,anomalies,partners,skins,medalsWon,allowed,cost,wallet,unlock,chanceAt} from './career.js';
@@ -9,7 +10,7 @@ const tabs={drill:'Школа',team:'Отряд',kit:'Облики',honors:'На
 const coin=n=>I('star')+fmt(n);
 const odds=rank=>[0,3].map(q=>(100*chanceAt(rank,q)).toFixed(1).replace('.',',')).join('–')+'%';
 const has=(c,m)=>c.stats[m.stat]>=m.n;
-const taskProgress=(c,m)=>m.stat==='seconds'?clock(Math.min(m.n,c.stats.seconds))+' / 15:00':
+const taskProgress=(c,m)=>m.stat==='seconds'?clock(Math.min(m.n,c.stats.seconds))+' / '+clock(m.n):
   Math.min(m.n,c.stats[m.stat])+' / '+m.n;
 const first=(x,n)=>Object.keys(x)[n||0];
 export function section(c,tab,k){
@@ -43,7 +44,7 @@ function choice(tab,c,k,key){
   const own=team||allowed(c,kit?'skin':'mutation',key);
   const m=team?null:unlock(kit?'skin':'mutation',key);
   const detail=team?data.job+' · '+data.desc:own?(kit?data.story:data.info):m.task+' · '+taskProgress(c,m);
-  const art=team?I(data.icon):kit?'<span class="fabric">'+[0,1,3].map(i=>'<i style="background:#'+data.palette[i].toString(16).padStart(6,'0')+'"></i>').join('')+'</span>':badge(key);
+  const art=team?I(data.icon):kit?portrait(key):badge(key);
   return btn('hq/'+tab+'/'+key,art+'<div><b>'+data.name+'</b><p>'+detail+'</p></div>'+I(selected?'star':own?'next':'lock'),
     'file-row'+(key===k?' looking':'')+(selected?' picked':'')+(own?'':' sealed')).replace('<button','<button aria-pressed="'+(key===k)+'"');
 }

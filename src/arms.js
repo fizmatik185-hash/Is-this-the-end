@@ -1,17 +1,37 @@
-import {Shape,lit,matrix} from './geometry.js';
+import {Shape,lit,matrix,tint} from './geometry.js';
+import {skins} from './wardrobe.js';
 import {specialBarrel} from './grafts.js';
 import {order,weapons} from './catalog.js';
-const ivory=0xf6d39e,rust=0x803a29,iron=0x292533,black=0x1c191e,copper=0xb27840;
+const black=0x1c191e,copper=0xb27840;
 const sides=[-1,1];
 // The grip is the local origin. Animated jaw halves pivot at the last vertebra.
-export function buildWeapon(id){
+export function buildWeapon(id,outfit='field'){
+  // The starting rifle takes its hide, eye and stock badge from the uniform.
+  // Evolved forms keep their combat colours and silhouette.
+  const uniform=id==='rifle'&&outfit&&Object.prototype.hasOwnProperty.call(skins,outfit)?skins[outfit]:null;
+  const [hide,steel,cap,trim,iris]=uniform?.palette||[];
+  const themed=uniform&&outfit!=='field';
+  const ivory=themed?({swarm:0xbed67b,frost:0xbdeaff,fiend:0xff9442,raven:0x9d8daf,abyss:0xffbdf7,
+    dawn:0xffdf86,bronze:0xe99c52,tesla:0x8addff,deep:0xf5ba6d,ash:0x8391a1,cosmos:0xffedd9,
+    snow:0xf6f5e6,hazard:0xf7ba34,signal:0xe6b462,torch:0xffaf58})[outfit]||0xf6d39e:0xf6d39e;
+  const rust=themed?tint(hide,.69):0x803a29,iron=themed?tint(steel,.64):0x292533;
   let s=new Shape(983,.058),top=new Shape(),bottom=new Shape();
   const standard=id==='ally';
-  const glow=lit(weapons[id]?.color||0xff8d38,2.35);
+  const glow=lit(themed?iris:weapons[id]?.color||0xff8d38,2.35);
   const energy=['beam','laser','cannon','rift','arc'].includes(id);
   const thick=id==='cannon'||id==='hive'||id==='rift'||id==='flame';
   let r=thick?.17:.121;
-  s.box(0x532f21,0,-.01,-.21,.124,.155,.33,0,-.08);
+  s.box(themed?hide:0x532f21,0,-.01,-.21,.124,.155,.33,0,-.08);
+  if(uniform){
+    s.box(tint(cap,.54),0,.038,-.23,.136,.063,.288,0,-.088);
+    for(let j=0;j<3;j++)s.box(j===1?trim:iron,0,-.022,-.307+j*.034,.145,.177,.034,0,-.13);
+    for(const v of sides){
+      s.star(trim,v*.076,-.008,-.157,.057,v*Math.PI/2);
+      s.rod(copper,[v*.081,-.204,.164],[v*.081,-.198,.349],.014,.017,6);
+      s.box(steel,v*.063,-.178,.254,.028,.187,.146,0,-.19);
+      s.box(trim,v*.067,-.211,.238,.028,.023,.154,0,-.19);
+    }
+  }
   s.box(iron,0,-.03,-.374,.14,.18,.045,0,-.08);
   s.box(rust,0,-.102,.06,.087,.22,.108,0,-.18);
   s.box(iron,0,.018,.157,.155,.174,.445);
@@ -37,12 +57,12 @@ export function buildWeapon(id){
   }
   for(let i=0;i<3;i++)s.box(0x5c5652,0,-.083-i*.055,.251+i*.01,.128,.012,.156,0,-.19);
   s.rod(iron,[0,0,.28],[0,0,1],r*.88,r*.6,9);
-  s.oval(energy?0x354750:0x8f241f,0,.033,.43,r*1.27,r*1.17,.44);
+  s.oval(energy?0x354750:themed?hide:0x8f241f,0,.033,.43,r*1.27,r*1.17,.44);
   // A real almond-shaped eye mounted on both sides and the back of the bone cage.
   for(const sign of sides){
     s.oval(rust,sign*r*1.01,.043,.5,.061,.115,.161);
-    s.oval(energy?glow:lit(0xff4609,2.1),sign*r*1.29,.043,.5,.047,.088,.123);
-    s.oval(energy?lit(0xd4feff,3):lit(0xffb400,2.5),sign*r*1.49,.043,.5,.036,.076,.068);
+    s.oval(energy?glow:lit(themed?trim:0xff4609,2.1),sign*r*1.29,.043,.5,.047,.088,.123);
+    s.oval(energy?lit(0xd4feff,3):lit(themed?iris:0xffb400,2.5),sign*r*1.49,.043,.5,.036,.076,.068);
     s.oval(black,sign*(r*1.49+.035),.044,.5,.01,.072,.016);
     s.oval(lit(0xffffd0,3),sign*(r*1.49+.04),.076,.466,.013,.014,.018,0,0,0,0);
     for(const n of sides)s.horn(ivory,[[sign*r*.81,.036,.264,.04],[sign*r*1.25,.04+n*.099,.42,.038],[sign*r*1.25,.04+n*.104,.54,.03],[sign*r*.56,.06,.784,0]],5);
@@ -131,11 +151,18 @@ export function buildWeapon(id){
     if(id==='bite'||id==='rifle'){
       for(const sign of sides){
         let q=sign===1?top:bottom;
-        q.horn(black,[[0,0,0,.104*wide],[0,.067*wide,.13*wide,.087*wide],[0,.132*wide,jaw*.7,.064*wide],[0,.078*wide,jaw*.97,.039*wide],[0,0,jaw*1.03,0]].map(([x,y,z,r])=>[x,sign*y,z,r]),7);
+        q.horn(themed?tint(steel,.52):black,[[0,0,0,.104*wide],[0,.067*wide,.13*wide,.087*wide],[0,.132*wide,jaw*.7,.064*wide],[0,.078*wide,jaw*.97,.039*wide],[0,0,jaw*1.03,0]].map(([x,y,z,r])=>[x,sign*y,z,r]),7);
         q.horn(ivory,[[0,.046*sign,.025,.075],[0,sign*.17*wide,jaw*.65,.047*wide],[0,sign*.105*wide,jaw,0]],6);
         for(let k=0;k<4;k++){
           let z=(.138+k*.079)*wide;
           q.rod(ivory,[0,sign*.122*wide,z],[0,sign*(k%2?-.012:-.052)*wide,z+.034],.038*wide,0,5);
+          if(uniform){
+            for(const v of sides){
+              q.horn(ivory,[[.044*v,.101*sign,z,.026],[.052*v,.049*sign,z+.025,.017],[.057*v,(k%2?.013:-.017)*sign,z+.031,0]],5);
+            }
+            if(['frost','swarm','fiend','abyss','dawn','raven','wolf','skull'].includes(outfit))
+              q.horn(k%2?trim:ivory,[[0,.156*sign,z,.039],[0,sign*(.286-.013*k),z-.091,0]],4);
+          }
         }
       }
       length=jawZ+jaw;
@@ -143,7 +170,7 @@ export function buildWeapon(id){
   }
   return {core:s.build(.18),top:top.points.length?top.build():null,bottom:bottom.points.length?bottom.build():null,jawZ,length};
 }
-export const armory=()=>Object.fromEntries([...order,'ally','dp'].map(n=>[n,buildWeapon(n)]));
+export const armory=(built={})=>Object.fromEntries([...order,'ally','dp'].map(n=>[n,built[n]||buildWeapon(n)]));
 export function drawGun(put,weap,root,open=0,t=0,modules=null){
   put(weap.core,root);
   if(modules?.visible)put(modules.geo,root);

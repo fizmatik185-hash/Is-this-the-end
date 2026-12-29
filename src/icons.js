@@ -1,4 +1,10 @@
 const lines={
+  tiles:'<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
+  check:'<path d="M3 12l6 6L21 5" stroke-width="2.7"/>',
+  nearer:'<circle cx="10" cy="10" r="7"/><path d="M16 16l5 5M7 10h6m-3-3v6"/>',
+  farther:'<circle cx="10" cy="10" r="7"/><path d="M16 16l5 5M7 10h6"/>',
+  walk:'<circle cx="15" cy="4" r="2"/><path d="M3 12l4-5 6 1 3 5h5M13 8l-4 6 5 3 1 5M9 14l-3 5H2"/>',
+  stand:'<circle cx="12" cy="4" r="2"/><path d="M6 15l1-6 5-1 5 1 1 6M9 9l1 5-2 8M15 9l-1 5 2 8"/>',
   lock:'<path d="M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3"/>',
   add:'<path d="M4 12H20M12 4V20"/>',
   team:'<path d="M10 3h4v3l4 4h-12l4-4ZM8 11q0 6 4 6t4-6M4 22q2-5 8-5t8 5M1 17l3-2-2-6h3M23 17l-3-2 2-6h-3"/>',

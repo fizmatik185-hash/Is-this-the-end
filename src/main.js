@@ -1,3 +1,5 @@
+import {fitting,fittingUI} from './fitting.js';
+import {drawStudio,leaveStudio} from './studio.js';
 import {chartUI,drawChart} from './chart.js';
 import {personalBest,savedRun} from './records.js';
 import {lanes,practice,rangeLoadout,resetLane,togglePart} from './range.js';
@@ -35,6 +37,7 @@ let hq=null,fromBench=false,returnedDirect=false;
 if(saved?.tour&&saved.front?.rev===2)account({s:saved,career},true);
 const audio=new Sound(settings);
 let view=null,battle=null,hud=null,mode='home',sheet='',state='idle',turn=0,model='hero',spin=0,swipe=null,lastMove=0;
+let look=null,flat=false;
 let mapPage=0,direct=false,bench=null;
 let installEvent=null,watcher=null,recovering=false;
 function installState(){
@@ -66,11 +69,12 @@ window.addEventListener('appinstalled',()=>{installEvent=null;installState()});
 // adding synthetic browser history entries or trapping Back on the title.
 function androidBack(){
   watcher?.destroy();watcher=null;
-  if(!window.CloseWatcher||!matchMedia('(pointer:coarse)').matches||mode==='home'&&!sheet)return;
+  if(!window.CloseWatcher||!matchMedia('(pointer:coarse)').matches||mode==='home'&&!sheet&&!look?.catalog)return;
   try{
     watcher=new CloseWatcher();
     watcher.onclose=()=>{
       watcher=null;
+      if(mode==='home'&&!sheet&&look?.catalog){look.run('close');androidBack();return}
       if(mode==='hq'||mode==='archive'||sheet==='pause'||sheet==='dead'||sheet==='upgrade'){
         persist();home();
       }else if(sheet)close();
@@ -104,10 +108,13 @@ function safeShow(){
   loading.innerHTML='<div class="panel compact"><h2>Нет WebGL 2</h2><p>Открой игру в свежем Chrome с аппаратным ускорением.</p><button class="minor" data-action="reload">Повторить</button><button class="minor" data-action="home">В меню</button></div>';
   display(loading,true);
 }
-function prepare(){
-  if(view)return true;
-  try{view=new View(canvas,settings);hud=new Hud(view,settings);return true}
-  catch(err){console.error(err);safeShow();return false}
+function prepare(quiet=false){
+  try{
+    view??=new View(canvas,settings);
+    if(!quiet){view.prepareCombat();hud??=new Hud(view,settings)}
+    return true;
+  }
+  catch(err){if(!quiet){console.error(err);safeShow()}return false}
 }
 function persist(){
   if(!battle||mode!=='battle'||battle.s.range||battle.s.phase==='dead')return;
@@ -125,12 +132,25 @@ function rememberForms(){
   score.forms=[...new Set([...score.forms,...battle.s.forms])];
   if(score.forms.length>old)write('best',score);
 }
+function offstage(){
+  if(!look)return;
+  look.stop();look=null;
+  document.body.classList.remove('onstage');
+  leaveStudio(view);
+  canvas.setAttribute('aria-label','Трёхмерное поле боя');
+}
 function home(){
+  offstage();
   turn++;input.clear();bench=null;hq=null;fromBench=false;swipe=null;document.body.classList.remove('inspecting');state='idle';mode='home';sheet='';rolling=false;
   display(front,true);display(field,false);display(modal,false);display(loading,false);display(canvas,false);display($('markers'),false);
   $('wound').style.opacity=0;
-  audio.play(false);front.className='';androidBack();
-  front.innerHTML=homeUI(score,saved,settings,career);
+  audio.play(false);front.className='stage'+(saved?' suspended':'')+(score.score?' has-record':'');androidBack();
+  document.body.classList.add('onstage');
+  front.innerHTML=homeUI(score,saved,settings,career)+fittingUI();
+  look=fitting(front,career,()=>write('career',career),requestFrame);
+  canvas.setAttribute('aria-label','Предпросмотр облика');
+  const hold=look;
+  document.fonts.ready.then(()=>{if(look===hold)look.measure()});
   if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
     for(let i=0;i<38;i++){
       let b=document.createElement('i');
@@ -153,7 +173,7 @@ function close(){
     if(battle.s.offering){panel('upgrade',upgradeUI(battle.s));return}
     if(sheet==='pause'||(sheet==='map'||sheet==='assembly')&&direct)resume();
     else pause();
-  }else {sheet='';display(modal,false);androidBack()}
+  }else {sheet='';display(modal,false);androidBack();if(look)look.measure()}
 }
 function radio(){
   if(!battle||mode!=='battle'||battle.s.phase==='dead'||battle.s.offering)return;
@@ -185,6 +205,7 @@ function sampleMutation(id){
 function savePractice(s){write('range',{forms:s.forms,base:s.player.form,genes:s.tour.genes,tank:!!s.practiceTank})}
 function showHQ(tab='drill',key){
   if(recovering||!prepare())return;
+  offstage();
   const previous=hq;
   const oldTop=previous?.tab===tab?$('files').scrollTop:0;
   const k=section(career,tab,key);
@@ -291,7 +312,7 @@ async function start(continuing=false,range=false,sortie=null){
   await nextPaint();
   if(token!==turn)return;
   if(!prepare()){state='idle';return}
-  hq=null;fromBench=false;
+  offstage();hq=null;fromBench=false;
   const g=new Battle(continuing?saved:null,Date.now()>>>0,range?profile():career);
   if(sortie)beginSortie(g,sortie);
   view.outfit=career.skin;
@@ -362,6 +383,19 @@ function loop(ms){
   frameToken=null;
   const real=Math.max(0,(ms-last)*.001),dt=Math.min(.117,real);
   if(document.hidden||recovering)return;
+  if(mode==='home'&&look&&state==='idle'){
+    if(flat||sheet)return;
+    if(!view&&!prepare(true)){flat=true;front.classList.add('flat');return}
+    const idle=!look.busy&&ms-look.last>650;
+    const limit=look.busy?.013:view.level==='eco'?.063:idle?.049:.029;
+    if(!look.reduced&&real<limit&&ms-look.last>28){requestFrame();return}
+    look.advance(ms);
+    drawStudio(view,look,look.reduced?.322:ms*.001);
+    display(canvas,true);front.classList.add('live');
+    last=ms;
+    if(!look.reduced)requestFrame();
+    return;
+  }
   // Keep a manual power-saving profile usable on high-refresh phones.
   // The 60 Hz simulation still samples both controls on each physics tick.
   const preview=sheet==='assembly'||mode==='archive'||mode==='hq';
@@ -393,7 +427,7 @@ function galleryBounds(){
 }
 function archive(id='hero'){
   if(recovering||!prepare())return;
-  view.outfit=career.skin;model=id;lastMove=now();spin=0;swipe=null;
+  offstage();view.outfit=career.skin;model=id;lastMove=now();spin=0;swipe=null;
   mode='archive';sheet='';display(front,true);display(canvas,true);display(modal,false);display(field,false);display($('markers'),false);
   front.className='archive';front.innerHTML=archiveUI(id,score.forms);
   wireModel($('dragModel'),id);
@@ -421,8 +455,10 @@ function wireModel(drag,id){
 }
 function rotate(j){archive(ids[(ids.indexOf(model)+j+ids.length)%ids.length])}
 function resize(){
+  if(look)look.measure();
   if(!view||recovering)return;
-  view.resize();hud.resize();galleryBounds();
+  if(!look||!sheet)view.resize();
+  hud?.resize();galleryBounds();
   if(mode==='hq'&&hq)hq.rect=$('figure').getBoundingClientRect();
   if(sheet==='map')mapPage=drawChart(battle.s,mapPage)??0;
   if(sheet==='assembly'&&bench)bench.rect=$('benchDrag').getBoundingClientRect();
@@ -449,6 +485,12 @@ document.addEventListener('click',e=>{
   const [a,k,v]=target.dataset.action.split('/');
   if(a!=='pick'&&a!=='audio')audio.click();
   switch(a){
+    case 'look':
+      if(look&&!sheet){
+        look.run(k,v);
+        if(k==='open'||k==='close')androidBack();
+      }
+      break;
     case 'sorties':panel('sorties',missionsUI());break;
     case 'sortie':if(saved)panel('replace',replaceUI(k));else start(false,false,k);break;
     case 'deploy':start(false,false,k);break;
@@ -532,6 +574,11 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.repeat)return;
+  if(look&&!sheet){
+    if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();look.run(e.code==='ArrowLeft'?'prev':'next');return}
+    if(e.code==='Escape'&&look.catalog){e.preventDefault();look.run('close');androidBack();return}
+    if(e.code==='Enter'&&look.catalog&&e.target===document.body){look.run('wear');return}
+  }
   if(e.code==='KeyQ'&&mode==='battle'){radio();return}
   if(e.code==='KeyE'&&mode==='battle'){
     if(sheet==='assembly')close();else if(!sheet||sheet==='pause')inspectGun();
@@ -553,13 +600,14 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     input.clear();persist();if(!sheet)pause();audio.sync();
   }else{
-    last=now();if(mode==='archive'||mode==='hq'||mode==='battle'&&(!sheet||sheet==='assembly'))requestFrame();
+    last=now();if(look||mode==='archive'||mode==='hq'||mode==='battle'&&(!sheet||sheet==='assembly'))requestFrame();
   }
 });
 canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault();
   recovering=true;input.clear();persist();if(!sheet)pause();
   view?.releaseBuffers();
+  if(look){look.stop();front.classList.remove('live');display(canvas,false)}
   if(mode!=='home'){
     loading.innerHTML='<div class="loading-mark">★</div><span>ВОССТАНОВЛЕНИЕ ГРАФИКИ</span>';
     display(loading,true);
@@ -582,7 +630,7 @@ if(!__TEST__&&'serviceWorker' in navigator&&location.protocol!=='file:'&&!window
   if(document.readyState==='complete')offline();else window.addEventListener('load',offline);
 }
 if(__TEST__){
-  window.qa={get career(){return career},get view(){return view},get battle(){return battle},get hud(){return hud},get input(){return input},
+  window.qa={get look(){return look},get career(){return career},get view(){return view},get battle(){return battle},get hud(){return hud},get input(){return input},
     get sheet(){return sheet},get mode(){return mode},get sound(){return audio},get settings(){return settings},
     frame,pause,resume,panel,persist,archive,choose,refresh(){battle.stats=calculate(battle.s.player,battle.s.forms);view.focus(battle.s,0,true);frame(0,0)}};
 }
