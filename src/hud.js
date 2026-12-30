@@ -13,7 +13,7 @@ import {beacon} from './ark.js';
 import {icon} from './icons.js';
 import {taskText,taskGoal} from './contracts.js';
 import {interaction,lesson} from './field-office.js';
-import {intelligence} from './intel.js';
+import {intelligence,placeWaymark} from './intel.js';
 import {hiveGoal,sources} from './hives.js';
 import {organs} from './symbiote.js';
 import {shielded} from './wildlife.js';
@@ -22,6 +22,13 @@ function bar(id,t){$(id).style.transform='scaleX('+bound(t,0,1).toFixed(3)+')'}
 export class Hud {
   constructor(view,settings,storeLesson){
     this.storeLesson=storeLesson;
+    this.widgets=[...document.querySelectorAll('#game .top-left,#game .top-mid,#game .top-right,#position,#bossBar,#signal,#serviceAward,#comms,#tips,#interact,#orders,#jump,#moveStick,#aimStick')];
+    // Reading layout after every shot would stall mobile WebGL. Invalidate
+    // the rectangles only when the HUD changes size or the phone is rotated.
+    if(typeof ResizeObserver==='function'){
+      this.observer=new ResizeObserver(()=>{this.panels=null});
+      for(const el of this.widgets)this.observer.observe(el);
+    }
     this.v=view;this.settings=settings;this.ctx=$('markers').getContext('2d');this.resize();this.reset();
   }
   reset(){
@@ -31,6 +38,7 @@ export class Hud {
   }
   size(){return this.v.w>this.v.h?bound(this.v.h*.021,11,20):bound(this.v.w*.031,11,20)}
   resize(){
+    this.panels=null;
     let c=this.ctx.canvas,w=this.v.w,h=this.v.h;
     const d=Math.min(1.6,window.devicePixelRatio||1,Math.sqrt(1700000/(w*h)));
     c.width=Math.ceil(w*d);c.height=Math.ceil(h*d);
@@ -162,6 +170,7 @@ export class Hud {
     set('tips',boss||this.dialogue>0?'':hint);
   }
   waypoint(s,ctx,u){
+    this.waymark=null;
     const v=this.v,w=v.w,h=v.h,p=s.player;
     const signal=beacon(s);
     const fallen=!signal&&s.allies.find(u=>u.role&&u.down);
@@ -197,11 +206,13 @@ export class Hud {
     }
     x=bound(x,(fallen||job||target?5.4:2.2)*u,w-(fallen||job||target?5.4:2.2)*u);y=bound(y,u*1.42,h-u*1.42);
     const label=target||quest?(a.label||'Цель')+' · '+Math.round(d)+' м':!fallen&&!job&&d<10?(med?'Медпункт':cache?'Оружие':'Связь'):Math.round(d)+' м';
-    ctx.save();ctx.translate(Math.round(x),Math.round(y));
+    ctx.save();
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 '+Math.round(u*1.02)+'px Os,sans-serif';
     const tx=ctx.measureText(label).width;
-    const flip=x>w*.5?1:-1;
-    if(x<tx+u*2.1||x>w-tx-u*2.1)ctx.translate(-flip*(tx+u*2.1-(flip<0?x:w-x)),0);
+    this.panels??=this.widgets.map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
+    const spot=this.waymark=placeWaymark(x,y,w,h,u,tx,this.panels);
+    const flip=spot.flip;
+    ctx.translate(spot.x,spot.y);
     const left=flip<0?-r*1.28-tx-u*.55:r*1.1;
     ctx.fillStyle='#0d232de2';ctx.fillRect(left,-r,tx+u*.69,2*r);
     ctx.fillStyle=col;ctx.fillText(label,left+tx*.5+u*.345,-.2);

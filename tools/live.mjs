@@ -43,13 +43,21 @@ try{
   const s=await save();
   assert.ok(s.player.shots>0&&s.world.destroyed===1&&s.wave===1&&s.phase==='rest');
   console.log('PUBLIC',url,release,'time',s.time,'shots',s.player.shots,'hives',s.world.destroyed,'wave',s.wave,'score',s.score);
-  // The HTTP checks are independent of the service worker and its local cache.
+  // Check the actual public bytes through a separate Chromium profile. This
+  // uses the browser's network configuration and has no game service worker.
+  const clean=await browser.newPage({serviceWorkers:'block'});
+  await clean.goto(base+'fronts.css');
   for(const path of ['fronts.html','fronts.js','fronts.css','sw.js','index.html','looks.html','squad.html','winter.html','']){
-    const r=await p.request.get(base+path);
-    assert.equal(r.status(),200,path);
-    assert.equal(hash(await r.body()),hash(await readFile('dist/'+(path||'index.html'))),path+' differs from local release');
+    const [status,checksum]=await clean.evaluate(async url=>{
+      const response=await fetch(url,{cache:'no-store'});
+      const bytes=await crypto.subtle.digest('SHA-256',await response.arrayBuffer());
+      return [response.status,Array.from(new Uint8Array(bytes),c=>c.toString(16).padStart(2,'0')).join('')];
+    },base+path);
+    assert.equal(status,200,path);
+    assert.equal(checksum,hash(await readFile('dist/'+(path||'index.html'))),path+' differs from local release');
     console.log('Release matches',path||'/');
   }
+  await clean.close();
   await p.context().setOffline(true);
   await p.reload();
   await tap('continue');await p.locator('#game').waitFor({state:'visible'});

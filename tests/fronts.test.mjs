@@ -14,6 +14,7 @@ import {squadHit,reinforce} from '../src/squad.js';
 import {savedRun} from '../src/records.js';
 import {practice} from '../src/range.js';
 import {tools} from '../src/boundaries.js';
+import {placeWaymark} from '../src/intel.js';
 
 const openProfile=()=>profile({stats:{copper:25,iron:40}});
 function restore(g){
@@ -227,4 +228,17 @@ test('an out-of-reach straggler stays alive and does not indefinitely lock the w
   for(let j=0;j<750;j++)waveStep(g,STEP);
   assert.ok(e.stranded);assert.equal(s.phase,'rest');assert.ok(s.foes.includes(e));
   assert.equal(sectorClear(s,0,0),false);g.damage(e,1e6,true);assert.ok(sectorClear(s,0,0));
+});
+
+test('the whole waypoint clears the status and weapon panels on a landscape phone',()=>{
+  const boxes=[
+    {left:12,right:215,top:12,bottom:83},{left:350,right:494,top:12,bottom:80},
+    {left:626,right:832,top:12,bottom:64},{left:650,right:832,top:87,bottom:135},
+    {left:665,right:720,top:192,bottom:254}
+  ];
+  for(const [x,y,tx] of [[292,76,100],[490,69,108],[720,110,111],[684,216,47],[28,110,82]]){
+    const p=placeWaymark(x,y,844,390,11,tx,boxes);
+    assert.ok(p.left>=0&&p.right<=844&&p.top>=0&&p.bottom<=390);
+    for(const b of boxes)assert.ok(p.left>b.right||p.right<b.left||p.top>b.bottom||p.bottom<b.top);
+  }
 });

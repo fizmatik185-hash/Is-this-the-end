@@ -87,3 +87,26 @@ export function intelligence(s,v,ctx,u){
   if(!s.range&&s.sortie?.id!=='siege'&&p.z<depthLimit(s,l)+6)badge({x:p.x,z:depthLimit(s,l)},.61,'Победи стража','#ff9879',null,true);
   ctx.restore();
 }
+
+// Fit the whole caption and the arrow under the fixed UI. The arrow keeps
+// pointing at the real objective even when the label has to change sides.
+export function placeWaymark(x,y,w,h,u,tx,panels){
+  const tail=2*u,wide=tx+1.86*u;
+  const preferred=x<wide+3?1:x>w-wide-3?-1:x>w*.5?1:-1;
+  const boundY=2*u+3,sign=y<h*.5?1:-1;
+  let first;
+  for(let j=0;j<=22;j++){
+    const cy=Math.round(bound(y+sign*u*Math.ceil(j/2)*(j%2?1:-1),boundY,h-boundY));
+    for(let i=0;i<2;i++){
+      const flip=i?-preferred:preferred;
+      const a=flip<0?wide:tail,b=flip<0?tail:wide;
+      const cx=Math.round(bound(x,3+a,w-3-b));
+      const left=cx-a,right=cx+b,top=cy-tail,bottom=cy+tail;
+      let clear=true;
+      for(const r of panels)if(left<r.right+2&&right>r.left-2&&top<r.bottom+2&&bottom>r.top-2){clear=false;break}
+      if(clear)return {x:cx,y:cy,flip,left,right,top,bottom};
+      first??={x:cx,y:cy,flip,left,right,top,bottom};
+    }
+  }
+  return first;
+}

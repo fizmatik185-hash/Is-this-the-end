@@ -172,6 +172,19 @@ async function review(name,w,h){
   }else if(name==='cleared'){
     await wait(p,t+1);await tap(p,'map');await shot(p,'clear-map');await fit(p);await tap(p,'resume');
     assert.equal(await p.evaluate(()=>qa.battle.s.foes.length),0);
+    for(const [width,height] of [[568,320],[320,568],[768,1024],[1024,768],[844,390]]){
+      await p.setViewportSize({width,height});
+      await until(p,([width,height])=>{
+        if(qa.view.w!==width||qa.view.h!==height)return false;
+        const m=qa.hud.waymark;
+        return m&&m.left>=0&&m.right<=width&&m.top>=0&&m.bottom<=height&&
+          qa.hud.widgets.every(el=>{
+            const b=el.getBoundingClientRect();
+            return !b.width||!b.height||m.left>=b.right||m.right<=b.left||m.top>=b.bottom||m.bottom<=b.top;
+          });
+      },[width,height]);
+      await shot(p,'direction-'+width);
+    }
   }else{
     await wait(p,t+1.18);
     assert.equal(await p.evaluate(name=>qa.battle.s.foes.some(e=>e.kind===name),name),true);
