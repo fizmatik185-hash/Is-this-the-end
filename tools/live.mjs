@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const base='https://fizmatik185-hash.github.io/Is-this-the-end/';
 const release=JSON.parse(await readFile('package.json','utf8')).version;
-const url=base+'fronts.html',out='.work/live/';
+const app='fronts-'+release,url=base+'play.html?v='+release,out='.work/live/';
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',headless:true,args:['--enable-unsafe-swiftshader']});
 const p=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:844,height:390},deviceScaleFactor:1});
@@ -46,8 +46,8 @@ try{
   // Check the actual public bytes through a separate Chromium profile. This
   // uses the browser's network configuration and has no game service worker.
   const clean=await browser.newPage({serviceWorkers:'block'});
-  await clean.goto(base+'fronts.css');
-  for(const path of ['fronts.html','fronts.js','fronts.css','sw.js','index.html','looks.html','squad.html','winter.html','']){
+  await clean.goto(base+app+'.css');
+  for(const path of ['play.html','fronts.html',app+'.js',app+'.css','sw.js','index.html','looks.html','squad.html','winter.html','']){
     const [status,checksum]=await clean.evaluate(async url=>{
       const response=await fetch(url,{cache:'no-store'});
       const bytes=await crypto.subtle.digest('SHA-256',await response.arrayBuffer());

@@ -14,6 +14,7 @@ import {beginSortie} from './sorties.js';
 import {toggleGene,resetGenes} from './mutations.js';
 import {Battle,STEP} from './game.js';
 import {View} from './view.js';
+import {Motion} from './motion.js';
 import {Controls} from './input.js';
 import {Sound} from './audio.js';
 import {Hud} from './hud.js';
@@ -329,7 +330,7 @@ function resume(){
   if(recovering||!battle||battle.s.phase==='dead'||battle.s.offering)return;
   if(sheet==='assembly')leaveBench();
   input.clear(sheet==='upgrade'||sheet==='orders');display(modal,false);sheet='';audio.play(true);
-  last=now();acc=0;androidBack();requestFrame();
+  last=now();acc=0;motion.remember(battle.s);androidBack();requestFrame();
 }
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 async function start(continuing=false,range=false,sortie=null){
@@ -389,10 +390,12 @@ function finish(){
   write('best',score);write('run',null);saved=null;
   panel('dead',endUI(s,score.score,isRecord));
 }
+const motion=new Motion();
 function frame(dt,real){
   const s=battle.s;
   acc+=dt;
   while(acc>=STEP){
+    if(acc<STEP*2)motion.remember(s);
     battle.step(STEP,input.sample());
     acc-=STEP;
     if(s.offering&&(settings.autoPick||settings.autoStats&&ordinary(s))&&s.phase!=='dead'&&battle.chooseAuto()){
@@ -402,8 +405,9 @@ function frame(dt,real){
   }
   doEvents();
   if(!sheet)audio.weather(laneAt(s.player.x));
-  view.render(s,dt);
-  hud.sync(s,dt);hud.draw(s,dt,input.i);
+  const draw=dt?motion.frame(s,acc/STEP):s;
+  view.render(draw,dt);
+  hud.sync(s,dt);hud.draw(draw,dt,input.i);
   if(s.phase==='dead')finish();
   else if(s.offering){persist();panel('upgrade',upgradeUI(s));rolling=true;setTimeout(()=>{rolling=false},165)}
   else if(s.world.dirty||s.time-saveTick>3.8)persist();

@@ -4,7 +4,7 @@ import {reinforce} from './squad.js';
 
 export const sorties={
   siege:{name:'Последний эфир',icon:'tower',target:'8 волн',reward:'Морпех',brief:'Защити рацию до конца восьмой волны. Встань у мачты, чтобы чинить её. В финале прилетит Ковчег.'},
-  raid:{name:'По ту сторону',icon:'flare',target:'4 минуты',reward:'Лётчик',brief:'Убей трёх стражей передовой. Уходи к зелёной ракете за третьим рубежом и продержись там 4 секунды.'}
+  raid:{name:'По ту сторону',icon:'flare',target:'4 минуты',reward:'Лётчик',brief:'Убей трёх боссов передовой. Уходи к зелёной ракете за третьим рубежом и продержись там 4 секунды.'}
 };
 export const station=s=>s.sortie?.id==='siege'?s.sortie:null;
 export const raid=s=>s.sortie?.id==='raid'?s.sortie:null;
@@ -61,7 +61,7 @@ export function defend(g,n){
   if(!r)return;
   s.total+=5+n;s.waveBoss=n===5||n===r.goal;
   s.rerolls=Math.min(3,s.rerolls+1);
-  for(let k=0;k<2;k++)g.drop('gun',r.x+(k?1:-1)*(2.23+g.rng()*3),r.z-3.64+g.rng()*5,1,g.grade());
+  g.drop('gun',r.x+(n%2?1:-1)*(2.23+g.rng()*3),r.z-3.64+g.rng()*5,1,g.grade());
   reinforce(g,null,true);
 }
 export function assaultSpawn(g,e,i){
@@ -81,5 +81,5 @@ export function sortieText(s){
   if(!r)return '';
   if(station(s))return 'Рация '+Math.ceil(r.hp/r.maxHp*100)+'% · '+s.wave+'/8';
   const left=Math.max(0,Math.ceil(r.until-s.time)),time=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
-  return (s.front.cleared>=3?'Эвакуация '+Math.min(4,Math.floor(r.count))+'/4':'Стражи '+s.front.cleared+'/3')+' · '+time;
+  return (s.front.cleared>=3?'Эвакуация '+Math.min(4,Math.floor(r.count))+'/4':'Боссы '+s.front.cleared+'/3')+' · '+time;
 }

@@ -1,4 +1,4 @@
-import {getBand,indexAt,recordFor,recordOf,postAt,survivors,laneAt,laneGate,gateKind,laneName,isChief,medic,bossDepth,region,frontState} from './front.js';
+import {getBand,indexAt,recordFor,recordOf,postAt,survivors,laneAt,laneGate,gateKind,laneName,isChief,medic,bossDepth,lineDepth,region,frontState} from './front.js';
 import {bound,dist2,resolve,clearSpot} from './field.js';
 
 import {connected} from './boundaries.js';
@@ -122,7 +122,9 @@ export function progress(g,dt,create){
   }
   if(!station(s))dispatchArk(g);
   const gate=laneGate(s,lane);
-  if(depth>=bossDepth(gate)&&s.world.block[lane]==null&&!s.foes.some(e=>!e.dead&&isChief(e.kind))&&s.foes.length<42){
+  // Joining a biome beyond an earlier line must not summon a boss far
+  // behind the squad. Its mapped lair stays available on the return trip.
+  if(depth>=bossDepth(gate)&&depth<=lineDepth(gate)&&s.world.block[lane]==null&&!s.foes.some(e=>!e.dead&&isChief(e.kind))&&s.foes.length<42){
     if(s.phase==='rest')g.nextWave(s.wave+1);
     s.world.gateOnly=!sources(s).length;
     const pit=gatePit(s,lane);

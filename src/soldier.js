@@ -105,13 +105,15 @@ export function poseSoldier(put,libs,a,t,root,hero=false,fallen=false){
       else put(m.charm,child(upper,0,.837,-.354,0,0,t*.16));
     }
   }
-  let twist=fallen?0:delta(a.a,a.dir??a.a);
-  let sign=1;
-  if(Math.abs(twist)>Math.PI/2){twist-=Math.PI*Math.sign(twist);sign=-1}
+  // Resolve the stride into forward and sideways motion. Folding the hips by
+  // 180 degrees when aiming past a right angle swapped the legs in one frame.
+  const travel=delta(a.a,a.dir??a.a),twist=.33*Math.sin(travel*2)*stance;
+  const forward=Math.cos(travel-twist),side=Math.sin(travel-twist);
+  const leg=child(waist,0,-.039,0,twist);
   for(let v of sides){
-    const step=sign*v*stride;
-    const leg=child(waist,0,-.039,0,twist);
-    const hip=child(leg,v*(rest?.181:.157),0,rest?v*.062:0,rest?v*.182:0,fallen?v*.13:jump?-.58+v*.52:-.17+step*.66,v*.087);
+    const step=v*stride;
+    const hip=child(leg,v*(rest?.181:.157),0,rest?v*.062:0,rest?v*.182:0,
+      fallen?v*.13:jump?-.58+v*.52:-.17+step*.66*forward,v*.087-(jump?0:step*.35*side));
     const knee=child(hip,0,-.43,.02,0,fallen?.07:jump?.86:.19+Math.max(0,Math.cos(phase)*v)*stance*1.05,-v*.065);
     put(m.thigh,hip);put(m.shin,knee);
   }

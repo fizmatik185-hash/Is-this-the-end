@@ -28,15 +28,18 @@ function silence(){
   d.snapshot('cleared');
   console.log('Last mouth, survivors, two quiet minutes and return after reload',before);
 }
+function copperAtNextHive(d){
+  d.walk(.2,-9,fire);d.walk(13,-17,fire);d.walk(-4.6,-12,fire);d.walk(0,-19.2);
+  d.defend(-1);
+  assert.ok(d.g.career.stats.copper>=300);
+}
 function early(){
   const d=pilot(),h=sites(d.s,0,0)[0];
   d.s.training={active:true,skip:false};
   assert.ok(d.run(5,{trigger:true},()=>h.dead));
   assert.ok(d.run(10,{trigger:true},()=>d.s.phase==='rest'));
   assert.ok(!progressFor(d.s,-1).ready);
-  d.walk(.25,-9.1);d.walk(-4.6,-12);d.walk(0,-23.1);
-  d.g.order('hold');
-  assert.ok(d.defend(-1,140));const at=d.s.time;
+  d.walk(-2.7,.55,fire);copperAtNextHive(d);const at=d.s.time;
   d.reload();d.passage(-1,-16);
   assert.equal(laneAt(d.p.x),-1);
   assert.ok(sites(d.s,0,0)[0].dead);
@@ -76,26 +79,30 @@ function contracts(){
 function cross(){
   const d=pilot();
   assert.equal(d.g.career.stats.copper+d.g.career.stats.iron,0);
-  d.meet();d.order('fangs');d.walk(0,-4);d.g.order('hold');
-  if(!d.defend(-1,125)){d.walk(0,-23.5);assert.ok(d.defend(-1,90),d.show())}
+  d.meet();d.order('fangs');d.walk(-2.7,.55);d.walk(0,-4);
+  d.defend(-1,()=>d.s.world.activeQuest.ready);
   assert.equal(d.s.world.activeQuest.n,20);
-  const copper=d.s.time;d.meet();d.collect('force');d.reload();
-  d.passage(-1,0);d.walk(-36,2);
-  d.g.order('hold');assert.ok(d.defend(1),d.show('iron'));
+  d.meet();d.collect('force');d.reload();
+  if(d.s.unit.anchor)assert.ok(d.g.order('hold'));
+  const h=sites(d.s,0,0)[0];
+  assert.ok(d.run(20,{trigger:true},()=>h.dead));
+  d.run(10,{trigger:true},()=>d.s.phase==='rest');
+  copperAtNextHive(d);const copper=d.s.time;d.reload();
+  d.walk(-24,0,fire);d.passage(-1,0);d.walk(-36,2,fire);
+  d.defend(1);assert.ok(d.g.career.stats.iron>=500);
   const iron=d.s.time;d.reload();
   const outbound=d.s.allies.filter(a=>a.role&&laneAt(a.x)===-1).map(a=>a.id);
   assert.ok(outbound.length);
   if(d.s.unit.anchor)assert.ok(d.g.order('hold')); // «За мной»
-  // The last kill can happen in the middle of an assault. Cover the
-  // retreat and help an injured squad member through the actual opening.
+  // Cover the retreat and help an injured member through the actual opening.
   const cover=d.p.hp<.7*d.p.maxHp||d.s.allies.some(a=>a.role&&(a.down||a.hp<a.maxHp*.4));
   if(cover)d.g.order('medic')||d.g.order('sos');
-  d.walk(-35,0,{fire:cover});d.walk(-27,0,{fire:cover});
+  d.walk(-35,0,fire);d.walk(-27,0,fire);
   if(!d.s.allies.some(active))d.g.order('sos');
-  d.run(3,()=>({trigger:cover,jump:cover&&d.danger()}));
+  d.run(3,()=>({trigger:true,jump:d.danger()}));
   assert.ok(d.s.allies.some(a=>outbound.includes(a.id)&&active(a)&&laneAt(a.x)===0),d.show('escort'));
-  d.passage(1,0);d.walk(26,0,{fire:cover});
-  d.walk(3.65,4.06,{until:()=>!!nearNPC(d.s),fire:cover});d.reload();
+  d.passage(1,0);d.walk(26,0,fire);
+  d.walk(3.65,4.06,{until:()=>!!nearNPC(d.s),...fire});d.reload();
   assert.equal(laneAt(d.p.x),0);assert.equal(Object.keys(d.s.world.cuts).length,2);
   checkContracts(d,['fangs']);
   assert.equal(Object.values(d.s.world.contracts)[0].reward,'force');

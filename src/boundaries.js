@@ -1,9 +1,9 @@
-import {WIDTH,EDGE,REAR,SPAN,worldID,indexAt,laneAt,zoneKey,bossDepth,laneGate} from './front.js';
+import {WIDTH,EDGE,REAR,worldID,indexAt,laneAt,zoneKey,lineDepth,laneGate} from './front.js';
 
 export const SECTION=8,CUT_TIME=.66;
 export const tools={
-  '-1':{name:'Медные кусачки',label:'Медь',zone:'Центр',stat:'copper',need:25,color:'#ffb06f'},
-  1:{name:'Железные кусачки',label:'Железо',zone:'Джунгли',stat:'iron',need:40,color:'#9de6ff'}
+  '-1':{name:'Медные кусачки',label:'Медь',where:'в центре',target:'В джунгли',stat:'copper',need:300,color:'#ffb06f'},
+  1:{name:'Железные кусачки',label:'Железо',where:'в джунглях',target:'На ледник',stat:'iron',need:500,color:'#9de6ff'}
 };
 const nearest=n=>Math.floor(n/SECTION+.5);
 export function section(w,l,z){
@@ -21,20 +21,22 @@ export function passable(w,x,z,r){
 export function progressFor(s,l){
   const tool=tools[l],k=tool.stat;
   const n=Math.min(tool.need,(s.tour.base[k]||0)+(s.tour[k]||0));
-  return {...tool,n,ready:n>=tool.need};
+  return {...tool,n,remaining:tool.need-n,ready:n>=tool.need};
 }
 export function tally(g,e,credit){
-  if(g.s.range||!(credit==='hero'||credit==='squad')||e.lane===1)return;
+  if(g.s.range||!(credit==='hero'||credit==='squad')||(e.lane!==0&&e.lane!==-1))return;
   const l=e.lane===-1?1:-1,t=g.s.tour,tool=tools[l],k=tool.stat;
   t[k]=(t[k]||0)+1;
   if(t.base[k]+t[k]===tool.need){
     g.account();g.s.world.dirty=true;g.event('radio');
-    g.notice(tool.name+' · Получены навсегда','evolve');
+    g.notice(tool.name+' получены · '+tool.target,'evolve');
   }
 }
-export function depthLimit(s,l){
-  const gate=s.world.block[l]??laneGate(s,l);
-  return -bossDepth(gate)-10;
+// Advancing past a boss line opens that depth across the map. Crossing a
+// fence never requires beating the same line again in a different biome.
+export function depthLimit(s){
+  const cleared=l=>s.world.block[l]??laneGate(s,l);
+  return -lineDepth(Math.max(cleared(-1),cleared(0),cleared(1)));
 }
 export function fenceContext(s){
   if(s.range||s.sortie)return null;
@@ -42,13 +44,11 @@ export function fenceContext(s){
   if(Math.abs(Math.abs(p.x)-WIDTH)>2.72)return null;
   const seg=section(w,l,p.z);
   if(w.cuts[seg.id])return null;
-  const dest=laneAt(p.x)?0:l;
-  const blocked=p.z<depthLimit(s,dest);
-  return {...seg,...progressFor(s,l),blocked};
+  return {...seg,...progressFor(s,l),returning:laneAt(p.x)!==0};
 }
 export function cutTick(g,dt,held){
   const s=g.s,w=s.world,b=fenceContext(s);
-  if(!b?.ready||b.blocked||!held||s.player.h>.05){w.cut=null;return}
+  if(!b?.ready||!held||s.player.h>.05){w.cut=null;return}
   if(w.cut?.id!==b.id){
     w.cut={...section(w,b.l,b.z),t:0};
     g.event('snip',{x:b.x,z:b.z});
@@ -59,15 +59,13 @@ export function cutTick(g,dt,held){
   g.event('snip',{x:b.x,z:b.z,done:true});
   g.notice('Проход открыт в обе стороны','radio');
 }
-// A closed guardian line is local to its front. Moving along a cleared flank
-// cannot put the soldier behind an undefeated guardian on another front.
 export function gateClamp(s,fromX){
-  const p=s.player,l=laneAt(p.x),old=laneAt(fromX);
   if(s.range)return;
-  if(l!==old&&(s.sortie||p.z<depthLimit(s,l))){
-    p.x=fromX;
-  }
-  p.z=Math.max(p.z,depthLimit(s,laneAt(p.x)));
+  const p=s.player;
+  if(s.sortie&&laneAt(p.x)!==laneAt(fromX))p.x=fromX;
+  // The limit is identical on both sides of a cut. Enforce it even when
+  // knockback or a restored position puts the player beyond the front.
+  p.z=Math.max(p.z,depthLimit(s));
 }
 export function viaCut(w,a,to){
   if(!w||laneAt(a.x)===laneAt(to.x))return to;

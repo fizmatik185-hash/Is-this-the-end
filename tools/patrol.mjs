@@ -7,6 +7,8 @@ import {routeAround,aimTo,dist2,clearSpot} from '../src/field.js';
 import {laneAt,WIDTH} from '../src/front.js';
 import {fenceContext,progressFor} from '../src/boundaries.js';
 import {nearNPC} from '../src/outposts.js';
+import {sources} from '../src/hives.js';
+import {active} from '../src/squad.js';
 import {accept,claim,taskText} from '../src/contracts.js';
 import {savedRun} from '../src/records.js';
 import assert from 'node:assert/strict';
@@ -110,19 +112,26 @@ export class Driver{
   passage(l,z){
     const sign=laneAt(this.p.x)?-1:1;
     this.walk(l*(WIDTH-sign*1.1),z,{tol:.81});
-    const f=fenceContext(this.s);assert.ok(f?.ready&&!f.blocked,'locked '+this.show());
+    const f=fenceContext(this.s);assert.ok(f?.ready,'locked '+this.show());
     if(z===0&&sign===1)this.snapshot(l<0?'copper':'iron');
     this.run(.8,{cut:true});
     assert.ok(this.s.world.cuts[f.id]);
     this.walk(l*(WIDTH+sign*4),z);
     assert.equal(laneAt(this.p.x),sign===1?l:0);
   }
-  defend(l,seconds=150){
-    // Keep the trigger up between groups. Only engage moving targets.
-    const ok=this.run(seconds,()=>{
-      const {g,p}=this;
-      return {trigger:!!g.nearest(p,g.stats.aimRange,null,false,false),jump:this.danger()};
-    },()=>progressFor(this.s,l).ready);
-    this.note('defend '+l+' '+ok);return ok;
+  defend(l,done=()=>progressFor(this.s,l).ready){
+    // Leave a live hive in reach. Use the same orders and unlocked forms as
+    // a player defending through several waves, including the wave bosses.
+    if(!this.s.unit.anchor)assert.ok(this.g.order('hold'));
+    this.run(1200,i=>{
+      const {g,s,p}=this;
+      if(i%12===0){
+        if(s.forms.includes('mortar'))g.setBase('mortar',true);
+        if(s.foes.some(e=>e.screen)||p.hp<.64*p.maxHp)g.order('medic')||g.order('gunner')||g.order('sos');
+        if(!s.allies.some(active))g.order('sos');
+      }
+      return {trigger:true,jump:this.danger()};
+    },()=>done()||this.s.phase==='dead'||!sources(this.s).length&&!this.s.foes.length);
+    assert.ok(done(),this.show('defend '+l));
   }
 }

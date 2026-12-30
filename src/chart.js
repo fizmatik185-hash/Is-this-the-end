@@ -1,10 +1,10 @@
 import {icon as I} from './icons.js';
 import {iconBtn,primary,fmt} from './layout.js';
-import {indexAt,getBand,recordOf,objective,survivors,bossDepth,medic,isChief,road,railZ,region,randomSource,WIDTH,REAR,
+import {indexAt,getBand,recordOf,objective,survivors,bossDepth,lineDepth,medic,isChief,road,railZ,region,randomSource,WIDTH,REAR,
   EDGE,SIDE,laneAt,laneName,laneGate,gateKind,zoneKey,SPAN} from './front.js';
 import {sites,sectorClear,hiveGoal,gatePit,siegeSources} from './hives.js';
 import {fortAt} from './outposts.js';
-import {progressFor,section,SECTION} from './boundaries.js';
+import {progressFor,section,SECTION,depthLimit} from './boundaries.js';
 import {taskGoal,taskText,details,orders,payouts} from './contracts.js';
 import {foes} from './catalog.js';
 import {TAU,bound} from './field.js';
@@ -15,7 +15,9 @@ const ink='#182f3c',blue='#195873',red='#b62d20',brown='#755d3a',paper='#efe2c0'
 const distance=(p,u)=>Math.round(Math.hypot(u.x-p.x,u.z-p.z));
 const hardware=(s,l)=>{
   const t=progressFor(s,l);
-  return '<div style="--tint:'+t.color+'">'+I(l<0?'copper':'iron')+'<div><b>'+t.label+'</b><small>'+t.zone+'</small></div><em>'+(t.ready?I('check'):t.n+'/'+t.need)+'</em></div>';
+  const hint=t.ready?'Кусачки получены':'Убито '+t.where;
+  const count=t.n+'/'+t.need+(t.ready?'':' · ещё '+t.remaining);
+  return '<div style="--tint:'+t.color+'">'+I(t.ready?'check':t.stat)+'<b>'+t.target+'</b><small>'+hint+'</small><em>'+count+'</em></div>';
 };
 export function chartUI(s){
   const q=s.world.activeQuest,j=q?null:s.ops.job,p=s.player,f=s.front,l=laneAt(p.x),a=objective(s);
@@ -33,7 +35,7 @@ export function chartUI(s){
     report+=line('nest',next.label,distance(p,next),hint);
   }
   if(s.sortie?.id!=='siege'){
-    report+=line('kill',foes[enemy].name,distance(p,chief||pit),chief?sleeper===chief?'Страж остался на прежней позиции':'В бою · Страж фронта':'Логово · Глубина '+bossDepth(pit.gate)+' м');
+    report+=line('kill',foes[enemy].name,distance(p,chief||pit),chief?sleeper===chief?'Босс остался на прежней позиции':'Босс в бою':'Логово · Глубина '+bossDepth(pit.gate)+' м');
     if(!l)report+=line(a.kind==='medic'?'health':a.kind==='radio'?'tower':'gun',a.label,distance(p,a),
       a.kind==='medic'?'Лечение у шлагбаума':a.kind==='radio'?'Выживших '+survivors(s,a.i)+' · Вызов авиации':'Связи нет · Забери оружие');
   }
@@ -44,7 +46,7 @@ export function chartUI(s){
     <div class="report"><header><div><div class="eyebrow">Карта фронта · ${laneName(l)}</div><h2>${l?laneName(l):region(p.z)}</h2></div>${iconBtn('back','close','Закрыть')}</header>
     ${s.sortie?'':'<div class="hardware">'+hardware(s,-1)+hardware(s,1)+'</div>'}
     <section class="scroll">${report}
-      <div class="map-notes">${I('nest')} Красные ульи активны. Зелёные участки зачищены. Синим отмечены свои, жёлтым — цель задания.${s.sortie?'':'<p>Зачистка и проходы действуют один забег, кусачки и улучшения штаба остаются навсегда.</p>'}</div>
+      <div class="map-notes">${I('nest')} Красные ульи активны. Зелёные участки зачищены. Синим отмечены свои, жёлтым — цель задания.${s.sortie?'':'<p>Слева медная ограда, справа железная. Удерживай «Прорезать» у ограды. Убийства героя и отряда копятся между боями.</p><p>Зачистка и проходы действуют один забег, кусачки и улучшения штаба остаются навсегда.</p>'}</div>
     </section>
     <div class="logbook"><span>Рубеж <b>${fmt(f.best)} м</b></span><span>Ульи <b>${s.world.destroyed}</b></span><span>Боссы <b>${s.bosses}</b></span></div>
     ${primary('resume','К бою')}
@@ -192,10 +194,10 @@ export function drawChart(s,page=0){
   if(s.sortie?.id==='siege')siegeSources(s).forEach(markHive);
   else for(const l of fronts){
     const k=w.block[l]??laneGate(s,l),pit=gatePit(s,l);
-    const y=Y(-bossDepth(k)-10);
+    const limit=depthLimit(s),y=Y(limit);
     const x1=X(l===0?-WIDTH:l<0?-EDGE:WIDTH),x2=X(l===0?WIDTH:l<0?-WIDTH:EDGE);
     c.setLineDash([6,4]);path([[x1,y],[x2,y]],red,1.66);c.setLineDash([]);
-    if(y>sz*2.92&&y<H){
+    if(y>sz*2.92&&y<H&&-lineDepth(k)===limit){
       const label=foes[gateKind(s,l,k)].name.toUpperCase();
       text(label,(x1+x2)*.5,y-sz*.81,paper,l?.79:.86,'center',red,'Os');
     }

@@ -16,7 +16,7 @@ import {practice} from '../src/range.js';
 import {tools} from '../src/boundaries.js';
 import {placeWaymark} from '../src/intel.js';
 
-const openProfile=()=>profile({stats:{copper:25,iron:40}});
+const openProfile=()=>profile({stats:{copper:300,iron:500}});
 function restore(g){
   g.account();const state=savedRun(JSON.parse(JSON.stringify(g.s)));
   assert.ok(state);
@@ -37,6 +37,7 @@ test('lasting tools count the originating front, squad and player once, not guar
   const g=new Battle(null,300),s=g.s;
   for(const l of [0,-1]){
     const target=l===0?-1:1,k=tools[target],h=sites(s,l,0)[0];
+    assert.equal(k.need,l===0?300:500);
     const kill=(credit)=>{
       const e=g.spawn('beetle',h);e.x=-l*44;
       if(credit==='squad')squadHit(g,e,10000,'medic');else g.damage(e,10000,credit==='hero',false,true,credit);
@@ -45,6 +46,7 @@ test('lasting tools count the originating front, squad and player once, not guar
     kill('turret');kill('allied');assert.equal(progressFor(s,target).n,0);
     for(let i=0;i<k.need-1;i++)kill(i%2?'squad':'hero');
     assert.equal(progressFor(s,target).ready,false);
+    assert.equal(progressFor(s,target).remaining,1);
     kill('hero');assert.equal(progressFor(s,target).ready,true);assert.equal(g.career.stats[k.stat],k.need);
   }
   g.account();g.account();const copy=restore(g);copy.account();
@@ -53,6 +55,26 @@ test('lasting tools count the originating front, squad and player once, not guar
   const before=structuredClone(fresh.career);practice(fresh);
   for(const e of [...fresh.s.foes])fresh.damage(e,1e7,true);
   fresh.account();assert.deepEqual(fresh.career,before);
+});
+
+test('unfinished kill counts survive both saving and a fresh run, including the last kill',()=>{
+  let g=new Battle(null,13,profile({stats:{copper:298,iron:498}}));
+  const kill=lane=>{
+    const e=g.spawn('beetle',sites(g.s,lane,0)[0]);
+    g.damage(e,10000,true);
+  };
+  kill(0);kill(-1);
+  g=restore(g);g.account();
+  g=new Battle(null,24,g.career);
+  for(const sign of [-1,1]){
+    assert.equal(progressFor(g.s,sign).remaining,1);
+    assert.equal(progressFor(g.s,sign).ready,false);
+    kill(sign===-1?0:-1);
+    assert.equal(progressFor(g.s,sign).ready,true);
+    assert.equal(g.career.stats[tools[sign].stat],tools[sign].need);
+    g=restore(g);
+    assert.equal(progressFor(g.s,sign).remaining,0);
+  }
 });
 
 test('foot, jump and tank respect copper and iron, including rays, short holds, multiple cuts and return',()=>{
@@ -80,15 +102,57 @@ test('foot, jump and tank respect copper and iron, including rays, short holds, 
   }
 });
 
-test('a flank cannot bypass an unbeaten front and no movement crosses the rear or outer bounds',()=>{
+test('cutters alone open both fences at depth and return never pushes the player backwards',()=>{
+  for(const sign of [-1,1]){
+    let g=new Battle(null,432,openProfile());
+    g.s.front.gate=1;
+    move(g,sign*(WIDTH-1.31),-80);
+    assert.ok(fenceContext(g.s).ready);
+    hold(g,41,{cut:true});
+    assert.ok(gap(g.s.world,sign,-80,.41));
+    hold(g,39,{x:sign});assert.equal(laneAt(g.s.player.x),sign);
+    assert.ok(Math.abs(g.s.player.z+80)<.2);
+    assert.equal(g.s.world.victories[sign],0);
+    for(let i=0;i<20;i++)g.step(STEP,freshInput());
+    assert.equal(g.s.world.gates[sign],0,'no remote boss on entry');
+    assert.equal(g.s.world.block[sign],undefined);
+    g=restore(g);hold(g,45,{x:-sign});
+    assert.equal(laneAt(g.s.player.x),0);
+    assert.ok(Math.abs(g.s.player.z+80)<.2);
+  }
+  const g=new Battle(null,432,openProfile()),s=g.s;
+  s.world.gates[-1]=1;move(g,-31.6,-80);
+  assert.ok(fenceContext(s).returning);hold(g,41,{cut:true});hold(g,39,{x:1});
+  assert.equal(laneAt(s.player.x),0);assert.ok(Math.abs(s.player.z+80)<.2);
+});
+
+test('the next forward line, rear and outer bounds still apply across the whole map',()=>{
   const g=new Battle(null,432,openProfile()),s=g.s,p=s.player,w=s.world;
-  w.gates[-1]=1;move(g,-31.6,-80);
-  assert.ok(fenceContext(s).blocked);hold(g,61,{cut:true});assert.deepEqual(w.cuts,{});
-  const cut=section(w,-1,-80);w.cuts[cut.id]=cut;
-  p.x=-30.4;gateClamp(s,-30.6);assert.ok(p.x<-WIDTH);
   p.x=-85;p.z=80;resolve(p,false,w);assert.ok(p.x>=-EDGE+p.r&&p.z<=REAR);
+  w.gates[-1]=1;w.block[-1]=0;
   p.x=31.55;p.z=-165;gateClamp(s,p.x);assert.equal(p.z,-66);
-  p.x=1;p.z=-145;gateClamp(s,p.x);assert.equal(p.z,-66);
+  p.z=-170;hold(g,1);assert.equal(p.z,-66);
+  delete w.block[-1];
+  for(const x of [-32,1,32]){
+    p.x=x;p.z=-165;gateClamp(s,p.x);assert.equal(p.z,-146);
+  }
+});
+
+test('previous kill totals carry forward, without unlocking a tool at the old thresholds',()=>{
+  let g=new Battle(null,3,profile({stats:{copper:25,iron:40}}));
+  for(const side of [-1,1]){
+    const oldCut=section(g.s.world,side,0);
+    g.s.world.cuts[oldCut.id]=oldCut;
+    move(g,side*29,-8);const c=fenceContext(g.s);
+    assert.ok(!c.ready);assert.equal(c.remaining,side<0?275:460);
+    hold(g,65,{cut:true});assert.equal(gap(g.s.world,side,-8),false);
+  }
+  g=restore(g);
+  assert.equal(progressFor(g.s,-1).n,25);assert.equal(progressFor(g.s,1).n,40);
+  for(const sign of [-1,1]){
+    move(g,sign*(WIDTH+1.2),0);assert.ok(gap(g.s.world,sign,0));
+    hold(g,36,{x:-sign});assert.equal(laneAt(g.s.player.x),0);
+  }
 });
 
 test('fort panels block both shot directions and movement including hovering attackers, and holes persist',()=>{

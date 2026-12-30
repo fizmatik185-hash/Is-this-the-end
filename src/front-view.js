@@ -91,7 +91,7 @@ function barriers(v,s,t){
     }
   }
   if(s.range||s.sortie?.id==='siege')return;
-  const lane=laneAt(s.player.x),z=depthLimit(s,lane);
+  const lane=laneAt(s.player.x),z=depthLimit(s);
   if(!v.near(v.cx,z,3))return;
   const x0=lane?lane*SIDE-17:-WIDTH,x1=lane?lane*SIDE+17:WIDTH;
   for(let x=x0;x<x1;x+=2){

@@ -160,7 +160,7 @@ export class Hud {
     const guide=lesson(s,context,this.fired,this.stepped,this.storeLesson);
     if(guide)hint=guide;
     if(station(s)&&s.wave===1&&this.hintTime<16)hint='Защити рацию · В круге идёт ремонт';
-    if(raid(s)&&this.hintTime<12)hint='Вверх к стражам · Успей к ракете';
+    if(raid(s)&&this.hintTime<12)hint='Вверх к боссам · Успей к ракете';
     if(!s.range&&s.waveTime<5&&d.threats.length)hint=perils[d.threats[s.waveTime<2.5?0:d.threats.length-1]].info;
     if(p.ride)hint='Т-34'+(s.range?'':' · '+Math.max(0,Math.ceil(p.ride.until-s.time))+' с')+' · Таран вместо прыжка';
     if(d.shock>0)hint=p.ride?'К отряду или включи таран!':'К своим или в прыжок!';

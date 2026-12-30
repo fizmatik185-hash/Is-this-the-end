@@ -98,6 +98,20 @@ export function resolve(e,flight=false,w=null,oldX=e.x){
   }
   confine(e,w,flight,oldX);e.z=Math.min(e.z,REAR);
 }
+// Hulls are capsules. Use the same ends and radius for separation, formation
+// slots and pathfinding. Patrol plans include the tank's whole travel range.
+export function tankGap(x,z,tank,patrol=false,body=null){
+  const u=x-(patrol?tank.homeX:tank.x),v=z-(patrol?tank.homeZ:tank.z);
+  const a=patrol?tank.baseAngle??tank.a:tank.a;
+  const nx=Math.sin(a),nz=Math.cos(a),half=.88+(patrol?tank.travel??.82:0);
+  const along=bound(nx*u+nz*v,-half,half);
+  const dx=u-nx*along,dz=v-nz*along,d=Math.sqrt(sq(dx,dz)),gap=d-1.38;
+  if(body&&gap<body.r){
+    body.x+=(d?dx/d:nz)*(body.r-gap);
+    body.z+=(d?dz/d:-nx)*(body.r-gap);
+  }
+  return gap;
+}
 export function guide(e,a,tx,tz){
   // Hold one tangent while circling cover. Release it once line of travel is clear.
   let dx=Math.sin(a),dz=Math.cos(a),best=4,hit=null;
@@ -182,9 +196,28 @@ function grid(origin,center,w){
   navigation.set(key,clearance);
   return clearance;
 }
-export function routeAround(e,t,w=null){
+// Temporary clearance belongs to this search only. Moving vehicles must
+// never leave a blocked tile in the shared terrain cache.
+const traffic=new Float32Array(side*side);
+function withTanks(clearance,origin,center,allies){
+  for(const a of allies){
+    if(a.kind!=='tank'||a.dead)continue;
+    const cx=mid+(a.x-center)/pitch,cz=mid+(a.z-origin)/pitch;
+    if(cx< -5||cz< -5||cx>side+4||cz>side+4)continue;
+    if(clearance!==traffic){traffic.set(clearance);clearance=traffic}
+    for(let j=Math.max(0,Math.ceil(cz-5));j<side&&j<=cz+5;j++)
+      for(let k=Math.max(0,Math.ceil(cx-5));k<side&&k<=cx+5;k++){
+        const n=j*side+k;
+        clearance[n]=Math.min(clearance[n],tankGap(center+(k-mid)*pitch,origin+(j-mid)*pitch,a));
+      }
+  }
+  return clearance;
+}
+export function routeAround(e,t,w=null,allies=null){
   const center=bound(Math.round((e.x+t.x)/20)*10,-40,40);
-  const origin=Math.min(30,Math.round((e.z+t.z)/20)*10),clearance=grid(origin,center,w);
+  const origin=Math.min(30,Math.round((e.z+t.z)/20)*10);
+  let clearance=grid(origin,center,w);
+  if(allies)clearance=withTanks(clearance,origin,center,allies);
   const cellPos=i=>[center+(i%side-mid)*pitch,origin+(Math.floor(i/side)-mid)*pitch];
   const cellId=(x,z)=>bound(Math.round((x-center)/pitch)+mid,0,side-1)+side*bound(Math.round((z-origin)/pitch)+mid,0,side-1);
   const target=cellId(t.x,t.z),initial=cellId(e.x,e.z);

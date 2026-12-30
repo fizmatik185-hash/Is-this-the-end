@@ -161,6 +161,31 @@ async function checkQualityChanges(){
   });
   assert.deepEqual(results,['normal','eco','high','eco','normal'].map(q=>[q,true]));
   console.log('Terrain colors preserved through quality changes');
+  const moving=await p.evaluate(()=>{
+    const v=qa.view,shadow=v.renderer.shadowMap;
+    const freshShadows=shadow.enabled&&shadow.autoUpdate;
+    qa.settings.quality='auto';v.resetQuality();
+    for(let i=0;i<54;i++)v.measure(.084);
+    const input=qa.input.sample;
+    qa.input.sample=()=>({x:1,z:0,trigger:false,manual:false,yaw:0,jump:false,cut:false});
+    const frames=[];
+    try{
+      for(let i=0;i<3;i++)qa.frame(1/15,0);
+      for(let i=0;i<9;i++){
+        qa.frame(1/90,0);
+        const x=mesh=>v.batch.entries.get(mesh).mesh.instanceMatrix.array[12];
+        frames.push([x(v.libs.hero.body),x(v.libs['unit-medic'].body)]);
+      }
+    }finally{qa.input.sample=input}
+    return {freshShadows,frames,width:v.canvas.width,height:v.canvas.height};
+  });
+  assert.ok(moving.freshShadows);
+  assert.equal(moving.width,844);assert.equal(moving.height,390);
+  for(let i=1;i<moving.frames.length;i++)for(const k of [0,1]){
+    const dx=moving.frames[i][k]-moving.frames[i-1][k];
+    assert.ok(dx>.035&&dx<.075,'90 Hz body step '+dx);
+  }
+  console.log('90 Hz hero and medic meshes, moving shadows and auto resolution checked');
   const canLose=await p.evaluate(()=>{
     const v=qa.view,gl=v.renderer.getContext();
     window.unplug=gl.getExtension('WEBGL_lose_context');
@@ -407,6 +432,7 @@ async function release(url,offline=false){
     const count=await p.evaluate(async()=>{let cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).length});
     assert.ok(count>=40);
     await p.context().setOffline(true);
+    await p.goto(baseURL+'play.html?offline');await p.waitForSelector('[data-action="hq/drill"]');
     for(const page of ['','index.html','winter.html','squad.html','looks.html','fronts.html']){
       await p.goto(baseURL+page+'?from=test#play',{waitUntil:'commit'});
       await p.waitForURL(baseURL+'fronts.html?from=test#play');

@@ -67,7 +67,7 @@ export class View {
     this.renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:false,stencil:false});
     this.renderer.setClearColor(0x8d6857);
     this.renderer.shadowMap.type=T.BasicShadowMap;
-    this.frustum=new T.Frustum();this.boundsSphere=new T.Sphere();this.clipMat=new T.Matrix4();this.iter=0;
+    this.frustum=new T.Frustum();this.boundsSphere=new T.Sphere();this.clipMat=new T.Matrix4();
     this.libs=previewModels();this.libs.flow=makeScarf();this.look=makeLook();
     printShader(this.libs.material,this.look,true);
     this.lead=soldierMaterial(this.look);
@@ -129,7 +129,10 @@ export class View {
   resize(){
     const w=this.w=window.innerWidth,h=this.h=window.innerHeight;
     const profile=levels[this.level];
-    const ratio=Math.min(profile.ratio,Math.max(1.17,window.devicePixelRatio||1),Math.sqrt(profile.area/(w*h)))*this.scale;
+    // Avoid stretching a half-resolution soldier over a phone-sized canvas.
+    // Keep the pixel budget on larger tablets and the low-cost terrain tier.
+    const native=Math.min(profile.ratio,Math.max(1.17,window.devicePixelRatio||1),Math.sqrt(profile.area/(w*h)));
+    const ratio=Math.min(native,Math.max(1,native*this.scale));
     const sw=Math.floor(w*ratio),sh=Math.floor(h*ratio);
     if(this.canvas.width!==sw||this.canvas.height!==sh)this.renderer.setSize(sw,sh,false);
     this.camera.aspect=w/h;
@@ -153,7 +156,8 @@ export class View {
     this.lights.key.castShadow=this.detail;
     this.renderer.shadowMap.enabled=this.detail;
     this.renderer.shadowMap.type=this.level==='high'?T.PCFSoftShadowMap:T.BasicShadowMap;
-    this.renderer.shadowMap.autoUpdate=this.level==='high';
+    // A cached dynamic shadow is a second silhouette at the previous pose.
+    this.renderer.shadowMap.autoUpdate=this.detail;
     this.renderer.shadowMap.needsUpdate=true;
   }
   measure(dt){
@@ -163,10 +167,9 @@ export class View {
     let fps=this.frames/this.avg;
     this.frames=0;this.avg=0;this.fps=fps;
     if(fps<34){
+      if(this.level==='eco')return;
       if(this.scale>.81&&fps>=17)this.scale=.8;
-      else if(this.level!=='eco'){this.level=this.autoLevel='eco';this.setDetails();this.scale=fps<14?.83:1}
-      else if(this.scale>.74)this.scale=.72;
-      else return;
+      else {this.level=this.autoLevel='eco';this.scale=1;this.setDetails()}
     }else if(fps>56&&this.scale<1)this.scale=Math.min(1,this.scale+.08);
     else return;
     this.resize();
@@ -299,7 +302,6 @@ export class View {
       this.lights.sky.color.set(lane<0?0x92dcc9:0x75c4ff).multiplyScalar(1.75);
     }
     this.terrain.update(this);
-    if(this.level==='normal'&&(this.iter++%2===0||dt===0))this.renderer.shadowMap.needsUpdate=true;
     this.batch.start();
     this.fallen(s,t);
     drawFront(this,s);

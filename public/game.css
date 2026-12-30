@@ -1208,6 +1208,7 @@ body.onstage:before{content:"";position:fixed;inset:0;pointer-events:none;backgr
 #interact>.icon{font-size:1.7em}
 #interact b{display:block;color:#ffefd8;text-transform:uppercase;letter-spacing:.035em}
 #interact small{display:block;font:500 .958em/1.26 Rc,sans-serif;margin-bottom:.1em}
+#interact strong{display:block;font:600 .93em/1.15 Mono,monospace;white-space:nowrap}
 #interact i{position:absolute;bottom:0;left:0;height:5px;width:var(--fill,0);background:var(--tint)}
 #interact:not([data-mode="cut"]) i{display:none}
 #interact[data-mode="cut"]{background:linear-gradient(0deg,#294958,#10212d)}
@@ -1264,12 +1265,12 @@ body.onstage:before{content:"";position:fixed;inset:0;pointer-events:none;backgr
 .report section.scroll{display:block;min-height:0;margin-right:-4px;padding-right:5px}
 .report .dispatch{padding:.83em 0;gap:.7em}
 .report .dispatch small{line-height:1.32}
-.hardware{display:grid;grid-template-columns:1fr 1fr;gap:1em;font:500 clamp(13px,min(1.89vw,2.82vh),22px)/1.15 Rc,sans-serif}
-.hardware>div{display:flex;align-items:center;gap:.44em;color:var(--tint);border-top:1.5px solid var(--tint);padding-top:.52em}
-.hardware .icon{font-size:1.34em}
+.hardware{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8em;font:500 clamp(13px,min(1.89vw,2.82vh),22px)/1.15 Rc,sans-serif}
+.hardware>div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.14em .36em;color:var(--tint);border-top:1.5px solid var(--tint);padding-top:.52em}
+.hardware .icon{font-size:1.12em}
 .hardware b{display:block;letter-spacing:.03em;text-transform:uppercase;font:700 .98em/1.3 Os,sans-serif}
-.hardware small{display:block;color:#c8d5d2;font-size:.893em}
-.hardware em{margin-left:auto;font:600 .85em/1 Mono,monospace}
+.hardware small{grid-column:1/-1;color:#c8d5d2;font-size:.92em}
+.hardware em{grid-column:1/-1;font:600 .87em/1.28 Rc,sans-serif;color:#fff2d5}
 .map-notes{font:500 .89em/1.33 Rc,sans-serif;border-top:1px solid #a3896866;color:#bccecc;padding:.8em 0 .55em}
 .map-notes .icon{color:#ff805c;vertical-align:middle}
 .map-notes p{margin-top:.58em;color:var(--gold)}
@@ -1286,7 +1287,7 @@ body.onstage:before{content:"";position:fixed;inset:0;pointer-events:none;backgr
 }
 @media(max-height:645px) and (orientation:portrait),(max-height:363px) and (orientation:landscape){
  .report .logbook{display:none}
- .hardware small{display:none}
+ .hardware{gap:.56em}
 }
 
 

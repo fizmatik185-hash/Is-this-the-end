@@ -33,10 +33,13 @@ export function dialogue(s,a){
 
 export function interaction(s){
   const el=$('interact'),npc=nearNPC(s),wire=npc?null:fenceContext(s);
-  const mode=npc?'talk':!wire?'':wire.ready&&!wire.blocked?'cut':'locked';
-  const ready=s.world.activeQuest?.ready,heading=npc?.npc||wire?.label;
-  const label=npc?(ready?'Сдать задание':'Говорить'):wire?.blocked?'Сначала страж':wire?.ready?'Прорезать':wire?wire.zone+' · '+wire.n+'/'+wire.need:'';
-  const id=mode+heading+label;
+  const mode=npc?'talk':!wire?'':wire.ready?'cut':'locked';
+  const ready=s.world.activeQuest?.ready;
+  const heading=npc?.npc||(wire?.returning?'В центр':wire?.target);
+  const label=npc?(ready?'Сдать задание':'Говорить'):wire?.ready?'Прорезать':
+    wire?'Убито '+wire.where:'';
+  const count=mode==='locked'?wire.n+'/'+wire.need+' · ещё '+wire.remaining:'';
+  const id=mode+heading+label+count;
   if(el.dataset.id!==id){
     el.dataset.id=id;el.dataset.mode=mode;el.hidden=!mode;
     if(npc)el.dataset.action='talk';else delete el.dataset.action;
@@ -44,8 +47,9 @@ export function interaction(s){
     if(mode){
       const sign=npc?(ready?'check':'tower'):mode==='cut'?'cutters':wire.l<0?'copper':'iron';
       el.style.setProperty('--tint',npc?(ready?'#c2ff86':'#9ff8f4'):wire.color);
-      el.innerHTML=icon(sign)+'<span><small>'+heading+'</small><b>'+label+'</b></span><i></i>';
-      el.setAttribute('aria-label',heading+' · '+label+(mode==='cut'?' · Удерживать':''));
+      const text=count?'<b>'+heading+'</b><small>'+label+'</small><strong>'+count+'</strong>':'<small>'+heading+'</small><b>'+label+'</b>';
+      el.innerHTML=icon(sign)+'<span>'+text+'</span><i></i>';
+      el.setAttribute('aria-label',heading+' · '+label+(count?' '+count:mode==='cut'?' · Удерживать':''));
     }
   }
   if(mode==='cut')el.style.setProperty('--fill',Math.min(100,(s.world.cut?.t||0)/CUT_TIME*100)+'%');

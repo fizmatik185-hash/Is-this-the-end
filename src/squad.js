@@ -1,8 +1,9 @@
 import {breakShield} from './ark.js';
 import {partners} from './career.js';
-import {angle,aimTo,bound,chase,dist2,resolve,sight,TAU} from './field.js';
+import {aimTo,dist2,resolve,sight} from './field.js';
 import {connected} from './boundaries.js';
-import {medic,isChief,laneAt} from './front.js';
+import {medic,isChief} from './front.js';
+import {formation,follow} from './infantry.js';
 
 export const roles=Object.keys(partners);
 export const active=a=>!!a.role&&!a.dead&&!a.down;
@@ -64,13 +65,6 @@ export function issue(g,id){
   g.event('radio');g.event('pulse',{x:p.x,z:p.z,r:3,color:0x7cf4ee});
   return true;
 }
-function postOffset(s,a){
-  const p=s.unit.anchor||s.player;
-  const dx=a.role==='medic'?-1.63:a.role==='gunner'?1.94:-.22;
-  const d=s.unit.anchor?.75:1;
-  const x=p.x+dx*d;
-  return {x:laneAt(x)===laneAt(p.x)?x:p.x,z:p.z+(a.role==='medic'?1.04:a.role==='gunner'?-.54:2.4)*d};
-}
 export function reinforce(g,preferred=null,quiet=false){
   const s=g.s;
   const role=[preferred,...roles].find(k=>k&&roles.includes(k)&&!s.allies.some(a=>a.role===k&&!a.dead));
@@ -80,7 +74,7 @@ export function reinforce(g,preferred=null,quiet=false){
     else for(const a of s.allies)if(active(a))a.hp=a.maxHp;
     return null;
   }
-  const {x,z}=postOffset(s,{role});
+  const {x,z}=formation(s,{role});
   const a=g.ally('soldier',x,z);
   const maxHp=Math.round((role==='gunner'?134:108)*(1+.15*s.tour.ranks.veteran));
   Object.assign(a,{role,hp:maxHp,maxHp,age:0,down:0,burst:0,help:s.time+5,shield:s.time+2,kills:0,dir:Math.PI});
@@ -104,7 +98,7 @@ export function downed(g,a){
 }
 export function revive(g,a){
   if(!a.down||a.dead)return;
-  a.down=0;a.hp=Math.ceil(a.maxHp*.68);a.shield=g.s.time+3.8;a.age=0;a.checkAt=0;
+  a.down=0;a.hp=Math.ceil(a.maxHp*.68);a.shield=g.s.time+3.8;a.age=0;a.pathTime=0;
   g.s.tour.rescues++;g.s.score+=280;
   g.event('pulse',{x:a.x,z:a.z,r:2.34,color:0x92ffac});
   message(g,a.role,'Спасибо! Снова прикрываю.');
@@ -150,14 +144,7 @@ export function tickPartner(g,a,dt){
     return;
   }
   const gun=role==='gunner',barrage=gun&&u.barrage>t,med=role==='medic';
-  const dest=postOffset(s,a),distance=Math.sqrt(dist2(dest,a));
-  a.age+=dt;a.motion=0;
-  if(distance>.59){
-    const turn=chase(a,dest,aimTo(a,dest),distance,s.world);
-    const stride=dt*Math.min(4.2+distance*1.39+p.stats.rush*.059,13);
-    a.dir=turn;a.walk+=stride*2.56;a.motion=.9;a.movingSince=(a.movingSince||0)+dt;
-    const oldX=a.x;a.x+=stride*Math.sin(turn);a.z+=stride*Math.cos(turn);g.avoidTanks(a);resolve(a,false,s.world,oldX);
-  }else {a.movingSince=0;a.route=null}
+  a.age+=dt;follow(g,a,dt);
   if(med&&a.help<=t){
     let victim=dist2(p,a)<7**2&&p.hp<p.maxHp-3?p:null;
     if(!victim)victim=s.allies.find(b=>active(b)&&b.hp<b.maxHp*.7&&dist2(a,b)<49);

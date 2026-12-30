@@ -18,7 +18,7 @@ import {skins,partners} from '../src/career.js';
 
 const structures={
   'hive-soft':'Мягкое ядро','hive-shell':'Бронированный улей','hive-link':'Связанный улей',
-  'hive-sky':'Воздушный улей','hive-node':'Питающий узел','hive-gate':'Логово стража','hive-vent':'Разлом у рации',
+  'hive-sky':'Воздушный улей','hive-node':'Питающий узел','hive-gate':'Логово босса','hive-vent':'Разлом у рации',
   turret:'Автоматическая турель',outpost:'Ворота аванпоста',copper:'Медная ограда',iron:'Железная ограда'
 };
 const uniforms=Object.fromEntries([

@@ -1,7 +1,7 @@
 // A nest belongs to one run. The immutable seed is separate from the combat RNG.
 // Only the neighbourhood of the player is visited by the simulation.
 import {SPAN,SIDE,WIDTH,EDGE,indexAt,randomSource,postFor,zoneKey,laneAt,worldID,
-  bossDepth,gateKind,laneGate,isChief,pressure,getBand} from './front.js';
+  bossDepth,lineDepth,gateKind,laneGate,isChief,pressure,getBand} from './front.js';
 import {bound,clearSpot,dist2,sq,sight} from './field.js';
 
 export const hiveNames={soft:'Улей',shell:'Бронированный',link:'Связанный',sky:'Воздушный',vent:'Разлом',gate:'Логово'};
@@ -155,7 +155,9 @@ export function hitStructure(g,h,amount,crit=false){
   if(core){
     s.world.destroyed++;forward.delete(s.world);
     g.drop('bio',h.x,h.z,5+Math.min(8,h.i));
-    g.drop('gun',h.x+.18,h.z+.6,1,Math.min(3,g.grade()+(h.lane?1:0)),true,'cache'+h.uid);
+    // Roll once per site independently of combat RNG and the order of clearing.
+    if(h.intro||randomSource(Math.imul(s.world.seed^h.id,0x9e3779b1))()<.45)
+      g.drop('gun',h.x+.18,h.z+.6,1,Math.min(3,g.grade()+(h.lane?1:0)),true,'cache'+h.uid);
     g.event('silence',{x:h.x,z:h.z});
     g.notice(sources(s).length?'Улей уничтожен · Рядом ещё есть гнёзда':'Улей уничтожен · Выводок остановлен','evolve');
     if(!sources(s).length&&h.lane===laneAt(s.player.x)){
@@ -180,8 +182,8 @@ export function hiveGoal(s){
   if(s.range||s.sortie?.id==='siege')return null;
   const p=s.player,l=laneAt(p.x),i=Math.max(0,indexAt(p.z));
   const boss=s.foes.find(e=>e.guardian!=null&&e.lane===l&&!e.dead);
-  if(boss)return {...boss,label:'Страж',kind:'chief'};
-  if(s.world.dormant[l])return {...s.world.dormant[l],label:'Страж',kind:'chief'};
+  if(boss)return {...boss,label:'Босс',kind:'chief'};
+  if(s.world.dormant[l])return {...s.world.dormant[l],label:'Босс',kind:'chief'};
   const closest=xs=>xs.reduce((v,x)=>!v||dist2(x,p)<dist2(v,p)?x:v,null);
   let h=closest(nearHives(s).filter(x=>!x.dead&&x.lane===l));
   if(!h){
@@ -195,7 +197,7 @@ export function hiveGoal(s){
     h=closest(cache.sites.filter(x=>!x.dead));
   }
   const gate=gatePit(s,l);
-  if(!h||-h.z>-gate.z+3)return {...gate,kind:'chief',label:'Логово'};
+  if(!h||-h.z>-gate.z+3&&-p.z<=lineDepth(gate.gate))return {...gate,kind:'chief',label:'Логово'};
   if(h.variant==='link'&&hiveLocked(h))return {...closest(h.nodes.filter(x=>!x.dead)),kind:'node',label:'Узел'};
   return {...h,kind:'nest',label:hiveNames[h.variant]};
 }
@@ -232,7 +234,8 @@ function emit(g,h){
   h.pack--;h.wait=.235;
   if(!h.pack){
     h.cd=bound(3.85-s.wave*.14-h.i*.18,1.04,3.85)*(h.variant==='sky'?1.13:1);
-    if(h.variant==='vent')h.cd*=.62;
+    // Shorten the quiet interval only. The warning and emergence stay readable.
+    h.cd*=h.variant==='vent'?.62:.88;
   }
 }
 export function announce(g,h,delay){

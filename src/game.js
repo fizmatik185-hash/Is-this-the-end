@@ -1,4 +1,5 @@
-import {TAU,bound,dist2,sq,angle,aimTo,delta,clearSpot,resolve,guide,ditch,LIMIT,sight,coverDistance,elevation,chase} from './field.js';
+import {TAU,bound,dist2,sq,angle,aimTo,delta,clearSpot,resolve,tankGap,ditch,LIMIT,sight,coverDistance,elevation,chase} from './field.js';
+import {patrol} from './infantry.js';
 import {weapons,foes,boosts,calculate,pickOffers,autoIndex} from './catalog.js';
 import {install,firePrimary,fireGrafts,hybridName,flyingSaw,dragTarget,chill} from './fusion.js';
 import {station,underFire,sortieTick,defend,assaultSpawn} from './sorties.js';
@@ -34,7 +35,8 @@ function spawnAlly(s,kind,x,z){
   s.allies.push(a);
   return a;
 }
-const gearPlaces=[[-2.7,.55],[9.5,-2.6],[-4.6,-12],[-17,7.7],[16.5,12],[-6,21.1],[13,-17],[26,2.9]];
+// Preserve the original crate identifiers across versions and sector loads.
+const gearPlaces=[[0,-2.7,.55],[3,-17,7.7],[5,-6,21.1],[6,13,-17]];
 export class Battle {
   constructor(saved=null,seed=Date.now()>>>0,career=null){
     this.career=career??profile();
@@ -56,7 +58,7 @@ export class Battle {
     prepareWorld(this.s);prepareStores(this.s);
     if(!saved) {
       this.nextWave(1);
-      for(const [i,[x,z]] of gearPlaces.entries())this.drop('gun',x,z,1,0,true,'crate'+i);
+      for(const [i,x,z] of gearPlaces)this.drop('gun',x,z,1,0,true,'crate'+i);
       for(const [i,[x,z]] of [[5,2.6],[-9,-9],[0,12.7],[-17,12],[22,-7]].entries())this.drop('aid',x,z,32,0,true,'med'+i);
     }
     if(!this.s.ops)drawWave(this);
@@ -79,7 +81,9 @@ export class Battle {
     s.world.engaged=true;s.world.exhausted=false;s.world.gateOnly=false;
     s.wave=n;s.artillery=n===1?6.4:3.8+s.wave%3;s.phase='fight';s.waveTime=0;s.rest=0;s.firstOfWave=true;s.spawnCD=.45;
     if(n===1)s.spawnCD=0;
-    s.total=Math.round((12+n*4+Math.floor(n**1.3*.7))*(1+.32*pressure(s.player.z)));s.spawned=0;s.reinforced=false;s.rerolls=Math.max(1,s.rerolls);s.waveBoss=n%5===0;
+    s.total=Math.round((12+n*4+Math.floor(n**1.3*.7))*(1+.32*pressure(s.player.z)));
+    if(!station(s))s.total+=Math.round(s.total*.10);
+    s.spawned=0;s.reinforced=false;s.rerolls=Math.max(1,s.rerolls);s.waveBoss=n%5===0;
     garrison(s,spawnAlly,true);
     drawWave(this);
     if(n>1){
@@ -87,7 +91,7 @@ export class Battle {
       for(const a of s.allies)if(!a.down)a.hp=Math.min(a.hp+a.maxHp*.28,a.maxHp);
       // Existing crates keep pace with the new front.
       for(const l of s.loot)if(l.kind==='gun')l.grade=Math.max(l.grade,Math.min(3,Math.floor(n/4)));
-      if(n%2===0&&!s.loot.some(l=>l.kind==='gun'&&dist2(l,s.player)<202))this.dropNearby('gun',6+this.rng()*3,1,this.grade());
+      if(!station(s)&&n%3===0&&!s.loot.some(l=>l.kind==='gun'&&dist2(l,s.player)<202))this.dropNearby('gun',6+this.rng()*3,1,this.grade());
       this.event('wave',{n,boss:n%5===0});
     }
   }
@@ -306,7 +310,9 @@ export class Battle {
     }
     this.drop('bio',e.x,e.z,(boss?6:value)+Math.floor((s.wave-1)/6),this.grade());
     s.dropCounter++;
-    if(boss||s.dropCounter>=s.total+3){
+    // Destroying the last nest can truncate a wave to just two enemies.
+    // Keep the weapon interval meaningful even then. Boss organs are guaranteed.
+    if(boss||s.dropCounter>=Math.max(32,Math.round(1.5*s.total)+3)){
       const trophy=this.drop('gun',e.x+.22,e.z-.28,1,boss?3:this.grade(),boss,boss?'organ'+e.lane+'-'+(e.guardian??'foe'+e.id):null);
       if(boss&&trophy){trophy.organ=e.kind;s.world.dirty=true}
       s.dropCounter=0;
@@ -356,7 +362,7 @@ export class Battle {
     const soldier=t.kind==='soldier';
     this.event('kill',{x:t.x,z:t.z,h:t.h,kind:t.kind,size:t.r,color:soldier?0xab2b22:0xff9d3a});
     s.corpses.push({x:t.x,z:t.z,a:t.a,kind:t.kind,size:1,key:t.key,life:24});
-    if(soldier&&this.rng()<.074)this.drop('gun',t.x,t.z,1,this.grade());
+    if(soldier&&this.rng()<.03)this.drop('gun',t.x,t.z,1,this.grade());
     else this.drop('bio',t.x,t.z,2,this.grade());
   }
   blast(x,z,r,damage,mine,style='blast',chain=true,aimed=false){
@@ -464,14 +470,7 @@ export class Battle {
   avoidTanks(e){
     for(const a of this.s.allies){
       if(a.kind!=='tank'||a.dead||dist2(a,e)>18)continue;
-      const u=e.x-a.x,v=e.z-a.z;
-      const nx=Math.sin(a.a),nz=Math.cos(a.a),projection=bound(nx*u+nz*v,-.88,.88);
-      const dx=u-nx*projection,dz=v-nz*projection;
-      const d=Math.sqrt(sq(dx,dz)),radius=e.r+1.38;
-      if(d<radius){
-        e.x+=dx*(radius-d)/(d||1);
-        e.z+=(d?dz/d:1)*(radius-d);
-      }
+      tankGap(e.x,e.z,a,false,e);
     }
   }
   updatePlayer(dt,i){
@@ -587,14 +586,7 @@ export class Battle {
         a.motion=.12;resolve(a,false,s.world,a.homeX);
         if(target)a.turret+=delta(a.turret,aimTo(a,target))*Math.min(1,dt*2.7);
       }else {
-        const patrol=a.travel??1.16;
-        let tx=a.homeX+Math.cos(s.time*.49+a.id)*patrol,tz=a.homeZ+Math.sin(a.id+s.time*.49)*patrol;
-        if(target&&dist2(a,target)<4.9&&sq(a.x-a.homeX,a.z-a.homeZ)<8){tx=a.x+(a.x-target.x)*2;tz=a.z+(a.z-target.z)*2}
-        if(sq(tx-a.x,tz-a.z)>.24){
-          let dir=guide(a,angle(tx-a.x,tz-a.z),tx,tz),v=dt*(target?1.6:2.6);
-          a.x+=Math.sin(dir)*v;a.z+=Math.cos(dir)*v;this.avoidTanks(a);resolve(a,false,s.world);
-          a.walk+=v*3;a.motion=.73;a.dir=dir;
-        }
+        patrol(this,a,target,dt);
         a.a=target?aimTo(a,target):a.motion>.05?a.dir:(a.baseAngle??Math.PI);
         a.pitch=this.aimPitch(a,target);
       }

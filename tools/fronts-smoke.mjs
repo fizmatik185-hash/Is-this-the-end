@@ -143,6 +143,22 @@ async function fresh(){
   await until(p,()=>qa.battle.s.training.skip&&!qa.sheet);
   await p.close();console.log('Fresh phone, three prompts, paused dialogue in four layouts, task, reward and lesson controls OK');
 }
+async function locked(l){
+  const d=new Driver(1234),name=l<0?'need-copper':'need-iron',target=l<0?'В джунгли':'На ледник';
+  d.walk(l*29.4,0);d.snapshot(name);
+  const p=await open(...(l<0?[320,568]:[568,320]),name);
+  await until(p,()=>document.querySelector('#interact').dataset.mode==='locked');
+  const button=p.locator('#interact'),text=await button.textContent();
+  assert.ok(await button.isDisabled());
+  assert.ok(text.includes(target)&&text.includes(l<0?'/300':'/500')&&text.includes('ещё'));
+  assert.doesNotMatch(text,/страж/i);
+  await fit(p);await shot(p,name);await tap(p,'map');await fit(p);
+  const counters=await p.locator('.hardware').textContent();
+  assert.match(counters,/В джунглиУбито в центре\d+\/300 · ещё \d+/);
+  assert.match(counters,/На ледникУбито в джунглях\d+\/500 · ещё \d+/);
+  await shot(p,name+'-map');
+  await p.close();console.log('Locked fence and map show biome kills and remaining targets',name);
+}
 async function cut(l){
   const name=l<0?'copper':'iron',biome=l<0?'jungle':'glacier';
   const p=await open(...(l<0?[568,320]:[768,1024]),name);
@@ -267,6 +283,7 @@ async function offline(){
 }
 try{
   if(selected('fresh'))await fresh();
+  if(selected('locked'))for(const l of [-1,1])await locked(l);
   for(const l of [-1,1])if(selected(l<0?'copper':'iron'))await cut(l);
   for(const [id,w,h] of [['legacy',390,844],['turn-in',320,568],['cleared',568,320],['bastion',844,390],['matron',768,1024],['breaker',1024,768]])if(selected(id))await review(id,w,h);
   if(selected('last-brood'))await retreat();

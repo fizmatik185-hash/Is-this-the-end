@@ -1,5 +1,5 @@
 import {bound,dist2,elevation,TAU} from './field.js';
-import {isChief,laneAt} from './front.js';
+import {isChief,laneAt,WIDTH} from './front.js';
 import {structures,nearHives,hiveNames,hiveLocked} from './hives.js';
 import {foes} from './catalog.js';
 import {depthLimit} from './boundaries.js';
@@ -84,7 +84,7 @@ export function intelligence(s,v,ctx,u){
     }
   }
   if(s.sortie?.id==='siege')for(const e of nearHives(s))if(e.warn>0)badge(e,2.56,'!  Разлом','#ff926c');
-  if(!s.range&&s.sortie?.id!=='siege'&&p.z<depthLimit(s,l)+6)badge({x:p.x,z:depthLimit(s,l)},.61,'Победи стража','#ff9879',null,true);
+  if(!s.range&&s.sortie?.id!=='siege'&&Math.abs(Math.abs(p.x)-WIDTH)>3&&p.z<depthLimit(s)+6)badge({x:p.x,z:depthLimit(s)},.61,'Вперёд после победы над боссом','#ff9879',null,true);
   ctx.restore();
 }
 
