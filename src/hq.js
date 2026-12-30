@@ -120,7 +120,7 @@ export function ordersUI(s){
     <div class="comm-facts">${summary('Убито отрядом',t.team)}${summary('Лечение',Math.floor(u.healed))}${summary('Приказы',t.orders)}</div>
     ${team.length?'':btn('command/sos',I('team')+(cd?'Подкрепление · '+cd+' с':'Подкрепление'),'minor sos').replace('<button',cd?'<button disabled':'<button')}
     <div class="radio-crew">${rows}</div>
-    <p class="comm-rule">${team.length?'После приказа рация занята '+radioDelay(s)+' с. За успешное задание связь возвращается сразу. На позиции отряд наносит на 36% больше урона.':'Нет бойцов в строю. Вызови подкрепление.'}</p>
+    <p class="comm-rule">${team.length?'После приказа рация занята '+radioDelay(s)+' с. За успешное задание связь возвращается сразу. На позиции отряд наносит на 36% больше урона. Для долгой обороны автоогонь щадит ядра. Чтобы их разбить, потяни правый стик.':'Нет бойцов в строю. Вызови подкрепление.'}</p>
     ${s.sortie?'<div class="op-notes"><b>'+I(sorties[s.sortie.id].icon)+sortieText(s)+'</b><p>'+sorties[s.sortie.id].brief+'</p></div>':''}
     ${j&&!s.world.activeQuest?'<div class="op-notes"><b>'+I(jobs[j.id].icon)+jobs[j.id].name+' · '+Math.ceil(j.until-s.time)+' с</b><p>'+jobs[j.id].brief+' Награда за успех — 6 ★ и выбор улучшения.</p></div>':''}
     ${s.ops.threats.map(k=>'<div class="op-notes red"><b>'+I('kill')+perils[k].name+'</b><p>'+perils[k].info+'</p></div>').join('')}

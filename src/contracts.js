@@ -2,7 +2,7 @@ import {laneAt,laneName,indexAt,zoneKey} from './front.js';
 import {siteAt,sites,sectorClear,hiveGoal} from './hives.js';
 import {nearNPC,postName} from './outposts.js';
 import {dist2} from './field.js';
-import {connected,viaCut} from './boundaries.js';
+import {connected,viaCut,depthLimit} from './boundaries.js';
 import {roles,reinforce} from './squad.js';
 import {partners} from './career.js';
 import {weapons,order} from './catalog.js';
@@ -40,7 +40,7 @@ export function payouts(s,q){
 function markTargets(s,u){
   const list=[];
   for(let j=Math.max(0,u.i);j<=Math.max(0,u.i)+1;j++){
-    for(const h of sites(s,u.l,j,false))if(!h.dead)list.push(h);
+    for(const h of sites(s,u.l,j,false))if(!h.dead&&h.z>=depthLimit(s,u.l)+1.5)list.push(h);
     if(list.length)break;
   }
   return list.sort((a,b)=>dist2(a,u)-dist2(b,u)).slice(0,2);
@@ -51,6 +51,7 @@ export function offer(s,a,kind){
   const q={kind,id:taskID(a,kind),post:a.post,issuer:a.npc,number:u.number,l:u.l,i,x:u.x,z:u.z,n:0,need:1};
   if(kind==='rescue'){
     const z=Math.min(-16,u.z-18.5),pos=siteAt(u.l,indexAt(z),u.x+3,z,.68,[],7);
+    if(pos.z<depthLimit(s,u.l)+1.5)return null;
     Object.assign(q,pos,{role:recruit(s),hold:0});
   }
   if(kind==='fangs')q.need=20;

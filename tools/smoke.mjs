@@ -214,17 +214,32 @@ async function frontline(){
   });
   assert.deepEqual(results,[true,1,1,true,true]);await shot(p,'air');
   const counts=await p.evaluate(()=>{
-    const g=qa.battle,s=g.s,p=s.player;let result=[];
+    const g=qa.battle,s=g.s,p=s.player,v=qa.view;
     s.loot=[];s.front.air=null;s.strikes=[];
-    for(let z of [-57,-68,-100,-137,-173,-216,-279,-384,-668,-175,-57,12,42]){
-      p.x=0;p.z=z;
-      g.step(1/60,{x:0,z:0});qa.refresh();
-      const v=qa.view;
-      result.push([s.foes.filter(e=>e.kind==='queen').length,v.terrain.tiles.size,v.renderer.info.memory.geometries,v.renderer.info.render.triangles]);
+    const visit=z=>{p.x=0;p.z=z;g.step(1/60,{x:0,z:0})};
+    visit(-57);
+    const first=s.foes.find(e=>e.guardian===0);
+    visit(-170);
+    const barrier=[first?.kind,p.z,s.front.gate];
+    g.damage(first,1e7,true);s.loot=[];
+    visit(-137);
+    const b=s.foes.find(e=>e.guardian===1);
+    const id=b.id,original=[b.x,b.z,b.hp];
+    visit(12);
+    const sleeping=Object.values(s.world.sleep).flat().find(e=>e.id===id);
+    visit(-137);
+    const awake=s.foes.find(e=>e.id===id);
+    // Independently sweep the camera. Normal play must respect each gate.
+    const snaps=[];
+    for(const z of [-57,-68,-100,-137,-173,-216,-279,-384,-668,-175,-57,12,42,-137]){
+      p.z=z;qa.refresh();
+      snaps.push([s.foes.filter(e=>e.kind==='queen').length,v.terrain.tiles.size,v.renderer.info.memory.geometries,v.renderer.info.render.triangles]);
     }
-    return result;
+    return {barrier,asleep:!!sleeping,same:awake===b&&original.every((n,j)=>n===[awake.x,awake.z,awake.hp][j]),snaps};
   });
-  assert.ok(counts.every(([boss,tiles,geo,tris])=>boss===1&&tiles<=36&&geo<130&&tris>3000));
+  assert.deepEqual(counts.barrier,['bastion',-66,1]);
+  assert.ok(counts.asleep&&counts.same);
+  assert.ok(counts.snaps.every(([boss,tiles,geo,tris])=>boss===1&&tiles<=36&&geo<130&&tris>3000),JSON.stringify(counts.snaps));
   const trophy=await p.evaluate(()=>{
     const g=qa.battle,s=g.s,b=s.foes.find(e=>e.kind==='queen');
     g.damage(b,b.hp+1,true);const loot=s.loot.find(l=>l.organ==='queen');
@@ -232,12 +247,24 @@ async function frontline(){
     qa.refresh();
     return [s.organ,s.player.organs.queen,qa.sheet,s.front.best];
   });
-  assert.deepEqual(trophy,['queen',1,'upgrade',668]);
+  assert.deepEqual(trophy,['queen',1,'upgrade',137]);
   await p.waitForSelector('.gifted');await shot(p,'trophy');
   await p.reload();await tap(p,'continue');await p.waitForSelector('.gifted');await p.waitForTimeout(233);
   await tap(p,'pick/0');await p.waitForFunction(()=>qa.sheet==='');
   await tap(p,'pause');
   assert.equal(await p.evaluate(()=>qa.battle.s.player.organs.queen),1);
+  const depth=await p.evaluate(()=>{
+    const g=qa.battle,s=g.s,p=s.player;
+    for(let k=2;k<=7;k++){
+      s.loot=[];p.x=0;p.z=-57-80*k;
+      g.step(1/60,{x:0,z:0});
+      const e=s.foes.find(e=>!e.dead&&e.guardian===k);
+      if(!e)break;
+      g.damage(e,1e7,true);
+    }
+    p.z=-668;s.loot=[];g.step(1/60,{x:0,z:0});return [s.front.best,s.front.cleared];
+  });
+  assert.deepEqual(depth,[668,8]);
   await tap(p,'home');await tap(p,'archive');await tap(p,'previous');await tap(p,'previous');
   await p.touchscreen.tap(576,188);await p.waitForFunction(()=>qa.view.actedAt>0);
   await shot(p,'herald');
@@ -380,7 +407,7 @@ async function release(url,offline=false){
     const count=await p.evaluate(async()=>{let cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).length});
     assert.ok(count>=40);
     await p.context().setOffline(true);
-    for(const page of ['winter.html','squad.html','looks.html']){
+    for(const page of ['winter.html','squad.html','looks.html','fronts.html']){
       await p.goto(baseURL+page);await p.waitForSelector('[data-action="hq/drill"]');
     }
   }

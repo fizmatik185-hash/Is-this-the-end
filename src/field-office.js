@@ -68,7 +68,7 @@ export function lesson(s,mode,fired,stepped,changed){
     if(!t[key]){
       s.localHint={key,until:s.time+5};mark(key);
     }
-    if(s.localHint?.key===key&&s.localHint.until>s.time)return key==='npc'?'У связного можно взять задание':'Удерживай «Прорезать», когда получишь кусачки';
+    if(s.localHint?.key===key&&s.localHint.until>s.time)return key==='npc'?'Здесь дают задания':mode==='cut'?'Удерживай кнопку':'Кусачки за убийства';
     return '';
   }
   s.localHint=null;

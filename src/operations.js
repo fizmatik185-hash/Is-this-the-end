@@ -85,7 +85,7 @@ export function onKill(g,e){
     if(!j)d.next=s.time+4;
   }
   if(j?.id==='prey'&&e.id===j.target)j.done=true;
-  if(j?.id==='arena'&&dist2(s.player,j)<j.r*j.r)j.n++;
+  if(!s.world.activeQuest&&j?.id==='arena'&&dist2(s.player,j)<j.r*j.r)j.n++;
   if(e.bomb&&dist2(e,s.player)<64){
     s.strikes.push({source:-5,x:e.x,z:e.z,r:2.63,life:1.16,span:1.16,damage:9+Math.round(s.wave*1.48)});
   }
@@ -180,7 +180,7 @@ export function operation(g,id){
 }
 export function landJob(g){
   const s=g.s,j=s.ops?.job;
-  if(s.range||s.foes.some(e=>e.kind==='ark'&&!e.dead)||j?.id!=='eggs'||dist2(s.player,j)>j.r**2||j.n>=j.need)return;
+  if(s.range||s.world.activeQuest||s.foes.some(e=>e.kind==='ark'&&!e.dead)||j?.id!=='eggs'||dist2(s.player,j)>j.r**2||j.n>=j.need)return;
   g.event('blast',{x:j.x,z:j.z,r:2.4,style:'bile'});
   j.n++;if(j.n<j.need)Object.assign(j,j.points[j.n]);
 }
@@ -219,8 +219,8 @@ export function operations(g,dt){
   incident(g,dt);
   if(s.offering||p.dead||s.sortie)return;
   if(s.world.activeQuest){
-    if(d.job)d.job.until+=dt;
-    if(p.ride)p.ride.until+=dt;
+    if(d.job&&!d.job.ride)d.job.until+=dt;
+    if(d.job?.ride&&!p.ride)end(g,false);
     return;
   }
   const j=d.job;

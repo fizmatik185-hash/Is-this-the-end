@@ -77,6 +77,7 @@ export function arkVolley(g,e){
     const n=9+stage*4;
     for(let i=0;i<n;i++)g.projectile(e,i*TAU/n+here,e.damage*.53,5.37,17,'venom',p,.14);
   }else{
+    g.event('hatch',{x:e.x,z:e.z});
     for(let i=0;i<2+stage&&s.foes.length<42;i++){
       g.spawn(i%2?'wing':'skitter',e,true);s.total++;
     }

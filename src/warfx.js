@@ -69,7 +69,7 @@ function buildAssets(){
   return set;
 }
 function tactical(v,s,prop){
-  const t=s.time,u=s.unit,fx=v.fx,j=s.ops.job;
+  const t=s.time,u=s.unit,fx=v.fx,j=s.world.activeQuest?null:s.ops.job;
   if(u.anchor)fx.ground('hoop',u.anchor.x,u.anchor.z,2.51,0x98ecff,.17);
   if(s.sortie){
     const r=s.sortie;

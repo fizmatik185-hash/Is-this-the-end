@@ -117,7 +117,7 @@ export function account(g,quiet=false){
   const add={copper:t.copper||0,iron:t.iron||0,raid:0,siege:0,kills:s.kills,posts:f.rescued,bosses:s.bosses,team:t.team,clears:t.cleared,
     orders:t.orders,arks:t.arks,missions:t.missions,rescues:t.rescues,runs:s.phase==='dead'?1:0};
   if(s.sortie?.win)add[s.sortie.id]=1;
-  const best={forms:s.forms.length,best:Math.floor(f.best),seconds:Math.floor(s.time),longest:t.cleared,combo:s.peak};
+  const best={forms:s.forms.length,best:Math.floor(f.best),seconds:Math.max(0,Math.floor(s.time-(t.quiet||0))),longest:t.cleared,combo:s.peak};
   for(const k of totalKeys)stats[k]=Math.max(stats[k],t.base[k]+add[k]);
   for(const k of bestKeys)stats[k]=Math.max(stats[k],best[k],t.base[k]);
   t.paid=earned(c)-earned({stats:t.base});

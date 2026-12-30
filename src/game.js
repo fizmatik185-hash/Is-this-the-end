@@ -9,11 +9,12 @@ import {has,feed,hatch,rupture,recipes} from './reactions.js';
 import {symbiont,absorb,brood,echo,survive} from './symbiote.js';
 
 import {isNative,wildTick,footing,snared,gasTick,armorScale,shielded,bindRoots} from './wildlife.js';
+import {prepareStores,storeKey,streamStores} from './supplies.js';
 import {fortTick,civilianTick,postLoss,siegeWall,crack} from './outposts.js';
 import {contractTick,contractKill} from './contracts.js';
 import {wallHit,cutTick,tally,gateClamp,connected,hardDistance} from './boundaries.js';
-import {prepareWorld,structures,sources,birthPoint,hitStructure,hitReady,waveStep,streamEnemies} from './hives.js';
-import {REAR,laneAt,indexAt,pressure,isChief,recordFor,frontState} from './front.js';
+import {prepareWorld,structures,gatePit,sources,birthPoint,hitStructure,hitReady,waveStep,streamEnemies} from './hives.js';
+import {REAR,laneAt,indexAt,zoneKey,pressure,isChief,recordFor,frontState} from './front.js';
 import {garrison,restoreStation,progress,command,intercept,checkStrikes} from './campaign.js';
 
 import {profile,beginTour,account,rareCard,anomalies} from './career.js';
@@ -52,16 +53,22 @@ export class Battle {
     beginTour(this.s,this.career,!!saved);
     this.stats=install(this.s);
     if(saved)restoreStation(this.s,spawnAlly);
-    prepareWorld(this.s);
+    prepareWorld(this.s);prepareStores(this.s);
     if(!saved) {
       this.nextWave(1);
-      for (let [x,z] of gearPlaces)this.drop('gun',x,z,1,0,true);
-      for (let [x,z] of [[5,2.6],[-9,-9],[0,12.7],[-17,12],[22,-7]])this.drop('aid',x,z,32,0,true);
+      for(const [i,[x,z]] of gearPlaces.entries())this.drop('gun',x,z,1,0,true,'crate'+i);
+      for(const [i,[x,z]] of [[5,2.6],[-9,-9],[0,12.7],[-17,12],[22,-7]].entries())this.drop('aid',x,z,32,0,true,'med'+i);
     }
     if(!this.s.ops)drawWave(this);
     prepareSquad(this);
   }
-  targets(){return this.s.foes.concat(structures(this.s))}
+  structures(aimed=false){
+    const s=this.s,list=structures(s);
+    // In a defensive formation, the player can sustain a live front. The
+    // brood and shield nodes remain targets. Drag to deliberately hit a core.
+    return s.unit?.anchor&&!aimed&&!s.player.precise?list.filter(h=>h.structure==='node'):list;
+  }
+  targets(aimed=false){return this.s.foes.concat(this.structures(aimed))}
   account(){account(this)}
   ally(kind,x,z){return spawnAlly(this.s,kind,x,z)}
   order(key){return issue(this,key)}
@@ -69,7 +76,7 @@ export class Battle {
   notice(text,k='info'){this.event('notice',{text,k})}
   nextWave(n){
     const s=this.s;
-    s.world.engaged=true;s.world.exhausted=false;
+    s.world.engaged=true;s.world.exhausted=false;s.world.gateOnly=false;
     s.wave=n;s.artillery=n===1?6.4:3.8+s.wave%3;s.phase='fight';s.waveTime=0;s.rest=0;s.firstOfWave=true;s.spawnCD=.45;
     if(n===1)s.spawnCD=0;
     s.total=Math.round((12+n*4+Math.floor(n**1.3*.7))*(1+.32*pressure(s.player.z)));s.spawned=0;s.reinforced=false;s.rerolls=Math.max(1,s.rerolls);s.waveBoss=n%5===0;
@@ -87,14 +94,19 @@ export class Battle {
   grade(){
     return bound(Math.floor((this.s.wave-1)/3+this.rng()*.91+Math.min(2.23,this.s.front.best/128)),0,3);
   }
-  drop(kind,x,z,value,grade=0,permanent=false){
+  drop(kind,x,z,value,grade=0,permanent=false,slot=null){
     const s=this.s;
     if(kind==='bio'&&s.loot.length>=115){
       let candidate=s.loot.find(l=>l.kind==='bio');
       if(candidate){candidate.value+=value;candidate.life=40;return}
     }
     let item={id:s.serial++,kind,x,z,r:.12,h:0,value,grade,life:permanent?-1:kind==='gun'?50:36};
-    resolve(item,false,s.world);s.loot.push(item);return item;
+    resolve(item,false,s.world);
+    if(permanent){
+      item.uid=storeKey(s.world,item,slot);
+      if(s.world.taken[item.uid])return;
+    }
+    s.loot.push(item);return item;
   }
   dropNearby(kind,d,val,grade){
     const p=this.s.player;let x,z;
@@ -168,6 +180,7 @@ export class Battle {
         let v=Math.min(1,dt*(6+9/d));l.x+=(p.x-l.x)*v;l.z+=(p.z-l.z)*v;continue;
       }
       s.loot.splice(i,1);
+      if(l.uid){s.world.taken[l.uid]=true;s.world.dirty=true}
       if(aid){
         let n=Math.min(p.maxHp-p.hp,l.value);p.hp+=n;
         this.event('pickup',{kind:'aid'});this.event('number',{x:p.x,z:p.z,amount:Math.ceil(n),heal:true});
@@ -184,7 +197,7 @@ export class Battle {
     const s=this.s,p=s.player,n=s.wave,i=s.spawned,rand=this.rng;
     if(!s.range&&(!source||source.dead&&source.structure))return null;
     let type='beetle',roll=rand();
-    if(forced&&(!emerge||!source?.structure||!s.waveBoss||i<2))type=forced;
+    if(forced&&(!emerge||!source?.structure||isChief(forced)||!s.waveBoss||i<2||s.foes.some(e=>isChief(e.kind))))type=forced;
     else if((s.waveBoss??(n%5===0&&i===2))&&i>=2&&!s.foes.some(e=>isChief(e.kind))){type='boss';s.waveBoss=false}
     else if((n>=3||p.z<-87)&&(i===6||roll<.058))type='titan';
     else if((n>=3||p.z<-54)&&roll<.16)type='horror';
@@ -215,8 +228,10 @@ export class Battle {
       e.lane=source.lane??laneAt(x);e.home=source.home??source.i??indexAt(z);
       e.bornWave=s.wave;
       if(emerge){
-        e.rise=giant?1.25:fly?.72:.53;
-        e.riseSpan=e.rise;e.h=0;e.cd=Math.max(.85,e.cd);
+        e.rise=giant?1.25:(source.intro&&s.training?.active)?.86:fly?.72:.53;
+        e.riseSpan=e.rise;e.h=0;
+        if(!giant&&source.variant)e.climb=e.a+((i%2)*2-1)*.28;
+        e.cd=Math.max(.85,e.cd);
       }
     }
     brand(this,e,i,forced);assaultSpawn(this,e,i);
@@ -242,7 +257,14 @@ export class Battle {
       amount=Math.min(amount,Math.max(0,e.hp-threshold));
       if(!amount)return;
     }
-    if(e.kind==='matron'&&!e.enraged&&e.hp>e.maxHp*.5)amount=Math.min(amount,e.hp-Math.floor(e.maxHp*.5));
+    // A burst can contain dozens of simultaneous hits from grafted weapons.
+    // The second set of roots must still appear before any lethal damage.
+    if(e.kind==='matron'&&!e.enraged){
+      amount=Math.min(amount,e.hp-Math.floor(e.maxHp*.5));
+      if(amount<=0)return;
+    }
+    if(shielded(e))amount=Math.min(e.hp-1,amount);
+    if(amount<=0)return;
     if(s.range&&mine){
       const applied=Math.min(amount,e.hp);
       s.range.damage+=applied;s.range.total+=applied;
@@ -273,18 +295,20 @@ export class Battle {
       if(e.guardian!=null){
         const l=e.lane||0;
         if(l)s.world.victories[l]++;else s.front.cleared++;
+        const pit=gatePit(s,l);
+        s.world.breached[l]=pit;s.world.scars[zoneKey(s.world,l,pit.i)]=pit;
         delete s.world.block[l];s.world.dirty=true;
       }
       if(!p.dead)p.hp=Math.min(p.maxHp,p.hp+Math.ceil(p.maxHp*.17));
       s.score+=1750;s.rerolls=Math.min(3,s.rerolls+1);
-      this.notice(foes[e.kind].name+' повержен'+(e.kind==='queen'?'а':''),'evolve');
+      this.notice(foes[e.kind].name+' повержен'+(e.kind==='queen'||e.kind==='matron'?'а':''),'evolve');
       s.strikes=s.strikes.filter(z=>z.owner!==e.id);
     }
     this.drop('bio',e.x,e.z,(boss?6:value)+Math.floor((s.wave-1)/6),this.grade());
     s.dropCounter++;
     if(boss||s.dropCounter>=s.total+3){
-      const trophy=this.drop('gun',e.x+.22,e.z-.28,1,boss?3:this.grade());
-      if(boss)trophy.organ=e.kind;
+      const trophy=this.drop('gun',e.x+.22,e.z-.28,1,boss?3:this.grade(),boss,boss?'organ'+e.lane+'-'+(e.guardian??'foe'+e.id):null);
+      if(boss&&trophy){trophy.organ=e.kind;s.world.dirty=true}
       s.dropCounter=0;
     }else if(this.rng()<(p.hp<p.maxHp*.4?.085:.03)){
       this.drop('aid',e.x-.28,e.z,20+Math.min(20,s.wave*2));
@@ -335,10 +359,10 @@ export class Battle {
     if(soldier&&this.rng()<.074)this.drop('gun',t.x,t.z,1,this.grade());
     else this.drop('bio',t.x,t.z,2,this.grade());
   }
-  blast(x,z,r,damage,mine,style='blast',chain=true){
+  blast(x,z,r,damage,mine,style='blast',chain=true,aimed=false){
     this.event('blast',{x,z,r,style});
     const s=this.s,p=s.player;
-    for(const e of mine?this.targets():s.foes){
+    for(const e of mine?this.targets(aimed):s.foes){
       const d=Math.sqrt(sq(e.x-x,e.z-z));
       if(e.dead||d>=r+e.r||!connected(s.world,{x,z},e))continue;
       if(mine){
@@ -362,7 +386,7 @@ export class Battle {
       if(q<d&&(through?connected(this.s.world,b,e,false):sight(b,e,b.kind==='tank'?1.69:b.kind==='plane'?1:1.24,this.s.world))){d=q;t=e}
     }
     if(!t&&nests&&(!b.kind||b===this.s.player||b.structure||exclude&&b.source)){
-      for(const e of structures(this.s)){
+      for(const e of this.structures()){
         if(!hitReady(e)||exclude?.includes(e))continue;
         const q=dist2(b,e);
         if(q<d&&(through?connected(this.s.world,b,e,false):sight(b,e,1.24,this.s.world))){d=q;t=e}
@@ -383,6 +407,11 @@ export class Battle {
     hits.sort((a,b)=>a.d-b.d);
     // Dragging directly over a weak point raises the barrel over the brood.
     const player=this.s.player;
+    if(mine&&!player.precise&&player.target>0&&Math.abs(delta(a,player.a))<.07){
+      // The core must not intercept a shot at a beetle climbing out of it.
+      const aimed=hits.find(v=>v.e.id===player.target&&!v.e.structure);
+      if(aimed)for(let i=hits.indexOf(aimed)-1;i>=0;i--)if(hits[i].e.structure)hits.splice(i,1);
+    }
     if(mine&&player.precise&&Math.abs(delta(a,player.a))<.07){
       const index=hits.findIndex(v=>v.e.structure&&v.e.id===player.target);
       if(index>0)hits.splice(0,index);
@@ -626,7 +655,7 @@ export class Battle {
       const r=boss?4.2:e.kind==='titan'?2.65:2.16;
       this.event('blast',{x:e.tx,z:e.tz,r,style:'enemy'});
       for(let u of underFire(this.s)){
-        if(sq(u.x-e.tx,u.z-e.tz)<(r+u.r*.35)**2&&u.kind!=='plane')this.hurt(u,e.damage);
+        if(sq(u.x-e.tx,u.z-e.tz)<(r+u.r*.35)**2&&u.kind!=='plane'&&connected(this.s.world,e,u))this.hurt(u,e.damage);
       }
       if(e.kind==='boss'){
         for(let j=0;j<12;j++)this.projectile(e,TAU*j/12+e.a,Math.ceil(e.damage*.52),5,13,'acid',null,.6);
@@ -645,6 +674,11 @@ export class Battle {
       e.age+=dt;e.cd-=dt;
       if(e.rise>0){
         e.rise=Math.max(0,e.rise-dt);e.h=(e.fly||0)*(1-e.rise/e.riseSpan);e.motion=.65;
+        if(e.climb!=null){
+          const length=2.48*dt*(1-e.rise/e.riseSpan)/e.riseSpan;
+          e.x+=Math.sin(e.climb)*length;e.z+=Math.cos(e.climb)*length;
+          resolve(e,!!e.fly,s.world,oldX);
+        }
         e.flash=Math.max(0,e.flash-dt);e.walk+=dt*6;
         continue;
       }
@@ -688,7 +722,7 @@ export class Battle {
       if(!native&&d<=reach&&e.cd<=0){
         e.route=null;e.movingSince=0;this.windUp(e,t);
       }else if(d>reach*.9){
-        const turn=e.fly&&laneAt(e.x)===laneAt(t.x)||e.charge>0?a:chase(e,t,a,d,s.world);
+        const turn=e.fly&&connected(s.world,e,t)||e.charge>0?a:chase(e,t,a,d,s.world);
         e.movingSince=(e.movingSince||0)+dt;
         e.a+=delta(e.a,turn)*Math.min(1,dt*14);
         const stride=e.speed*dt*(e.fury&&e.hp<e.maxHp*.55?2:1)*(e.charge>0?3.3:1)*(e.chill>0?boss?.818:.52:1);
@@ -704,7 +738,9 @@ export class Battle {
         if(dist<rad){
           const push=(rad-dist)*.48/dist;
           if(!boss){e.x+=dx*push;e.z+=dz*push}
-          if(!isChief(b.kind)&&!b.wind){b.x-=dx*push;b.z-=dz*push}
+          if(!isChief(b.kind)&&!b.wind){
+            const prev=b.x;b.x-=dx*push;b.z-=dz*push;resolve(b,!!b.fly,s.world,prev);
+          }
         }
       }
       if(!e.fly)this.avoidTanks(e);
@@ -722,7 +758,7 @@ export class Battle {
       const deltaT=enemy&&slowed(s)?dt*.19:dt;
       const step=deltaT*b.speed;
       if(hive){
-        const target=this.targets().find(e=>!e.dead&&e.id===b.target)||this.nearest(b,6.5);
+        const target=this.targets(b.precise).find(e=>!e.dead&&e.id===b.target)||this.nearest(b,6.5);
         if(target){b.a+=delta(b.a,aimTo(b,target))*Math.min(1,dt*11);b.dx=Math.sin(b.a);b.dz=Math.cos(b.a);b.endH=target.h+.5}
       }
       const travel=Math.min(step,Math.max(0,(b.cap??b.range)-b.travel));
@@ -743,7 +779,7 @@ export class Battle {
         }
       }else{
         let hit=null;
-        for(const e of this.targets())if(!e.dead&&(!b.precise||e.id===b.target)&&dist2(b,e)<(e.r+.32)**2&&connected(s.world,b,e)){kill=true;hit=e;break}
+        for(const e of this.targets(b.precise))if(!e.dead&&(!b.precise||e.id===b.target)&&dist2(b,e)<(e.r+.32)**2&&connected(s.world,b,e)){kill=true;hit=e;break}
         if((b.kind==='shell'||b.kind==='bile')&&b.travel>=b.dist)kill=true;
         if(kill){
           if(hit&&b.fork&&has(s,'arc'))hit.stun=Math.max(hit.stun,.148);
@@ -754,19 +790,19 @@ export class Battle {
               this.event('spark',{x:b.x,z:b.z,h:b.h,color:0xbcfc4d});
             }
           }else if(b.kind==='bile'){
-            s.zones.push({x:b.x,z:b.z,life:3,r:3.2,tick:0,damage:b.damage*.167,kind:'bile'});
-            this.blast(b.x,b.z,2.37,b.damage,true,'bile');
+            s.zones.push({x:b.x,z:b.z,precise:b.precise,life:3,r:3.2,tick:0,damage:b.damage*.167,kind:'bile'});
+            this.blast(b.x,b.z,2.37,b.damage,true,'bile',true,b.precise);
           }else if(b.kind==='rift'){
-            s.zones.push({x:b.x,z:b.z,life:1.76,r:3.68,tick:0,damage:b.damage*.151});
-            this.blast(b.x,b.z,3.31,b.damage,true,'rift');
-          }else this.blast(b.x,b.z,b.kind==='shell'?2.65:3.8,b.damage,b.kind!=='shell'||b.crew,b.kind);
+            s.zones.push({x:b.x,z:b.z,precise:b.precise,life:1.76,r:3.68,tick:0,damage:b.damage*.151});
+            this.blast(b.x,b.z,3.31,b.damage,true,'rift',true,b.precise);
+          }else this.blast(b.x,b.z,b.kind==='shell'?2.65:3.8,b.damage,b.kind!=='shell'||b.crew,b.kind,true,b.precise);
         }
       }
       if(kill)s.shots.splice(i,1);
     }
     for(const z of s.zones){
       z.life-=dt;z.tick-=dt;
-      for(let e of this.targets()){
+      for(let e of this.targets(z.precise)){
         if(e.dead||dist2(e,z)>z.r**2||!connected(s.world,e,z))continue;
         if(z.kind==='bile')e.corrosion=1.1;
         else if(!e.structure&&!isChief(e.kind)&&!e.wind){e.x+=(z.x-e.x)*dt*2;e.z+=(z.z-e.z)*dt*2}
@@ -806,10 +842,13 @@ export class Battle {
     const s=this.s;
     if(s.offering||s.phase==='dead')return;
     s.time+=dt;s.waveTime+=dt;s.comboTime-=dt;
+    if(!s.range&&!s.sortie&&!s.foes.length&&!sources(s).length){
+      s.tour.quiet=(s.tour.quiet||0)+dt;
+    }
     if(s.comboTime<=0)s.combo=0;
     this.updatePlayer(dt,i);
     if(!s.range){
-      streamEnemies(s);
+      streamEnemies(s);streamStores(s);
       fortTick(this,dt);
       progress(this,dt,spawnAlly);
       this.updateAllies(dt);

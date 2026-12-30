@@ -2,7 +2,7 @@ import {getBand,indexAt,recordFor,recordOf,postAt,survivors,laneAt,laneGate,gate
 import {bound,dist2,resolve,clearSpot} from './field.js';
 
 import {connected} from './boundaries.js';
-import {gatePit} from './hives.js';
+import {gatePit,sources} from './hives.js';
 import {station,underFire} from './sorties.js';
 import {dispatchArk,arkVolley} from './ark.js';
 import {reinforce,squadPower,squadHit} from './squad.js';
@@ -122,8 +122,9 @@ export function progress(g,dt,create){
   }
   if(!station(s))dispatchArk(g);
   const gate=laneGate(s,lane);
-  if(depth>=bossDepth(gate)&&s.world.block[lane]==null&&!s.foes.some(e=>isChief(e.kind))&&s.foes.length<42){
+  if(depth>=bossDepth(gate)&&s.world.block[lane]==null&&!s.foes.some(e=>!e.dead&&isChief(e.kind))&&s.foes.length<42){
     if(s.phase==='rest')g.nextWave(s.wave+1);
+    s.world.gateOnly=!sources(s).length;
     const pit=gatePit(s,lane);
     s.world.block[lane]=gate;
     if(lane)s.world.gates[lane]++;else f.gate++;
@@ -142,10 +143,10 @@ export function checkStrikes(g,dt,enemyDt=dt){
       g.event('blast',{x:z.x,z:z.z,r:z.r,style:'enemy'});
       for(const u of underFire(s))if(u.kind!=='plane'&&dist2(u,z)<z.r**2)g.hurt(u,z.damage);
     }
-    if(z.source===-4)g.blast(z.x,z.z,z.r,z.damage,true,'mortar');
+    if(z.source===-4)g.blast(z.x,z.z,z.r,z.damage,true,'mortar',true,z.precise);
     if(z.source===-2&&z.sapper){
       g.event('blast',{x:z.x,z:z.z,r:z.r,style:'air'});
-      for(const e of s.foes)if(dist2(z,e)<(z.r+e.r)**2)squadHit(g,e,135*squadPower(s)*(1+.1*s.tour.ranks.veteran),'sapper');
+      for(const e of s.foes)if(dist2(z,e)<(z.r+e.r)**2&&connected(s.world,e,z))squadHit(g,e,135*squadPower(s)*(1+.1*s.tour.ranks.veteran),'sapper');
     }else if(z.source===-2){
       g.blast(z.x,z.z,z.r,105+s.wave*23+Math.min(160,s.front.best*.82),false,'air');
     }
@@ -164,7 +165,7 @@ export function intercept(g,e,dt){
     const d=dist2(p,e);
     if(d<11.4**2||d<16**2&&(p.dx||0)*(p.x-e.x)+(p.dz||0)*(p.z-e.z)<2)return false;
     const goal={x:p.x+bound((p.dx||0)*1.13,-7,7),z:p.z+bound((p.dz||0)*1.13,-7,7),r:e.r,h:0};
-    if(!connected(s.world,e,goal,false)||d>24**2)return false;
+    if(laneAt(goal.x)!==laneAt(e.x)||!connected(s.world,e,goal,false)||d>24**2)return false;
     resolve(goal,!!e.fly,s.world);
     const span=e.fly?1.16:e.kind==='queen'?1.28:1.47;
     const r=e.fly?2.47:e.kind==='queen'?2.85:3.57;
@@ -197,6 +198,7 @@ export function command(g,e,dt){
   if(e.kind==='ark'){arkVolley(g,e);return}
   if(e.kind==='queen'){
     if(g.s.foes.length<=38&&e.age<24){
+      g.event('hatch',{x:e.x,z:e.z});
       for(let side of [-1,1]){
         g.spawn('skitter',e,true);g.s.total++;
       }

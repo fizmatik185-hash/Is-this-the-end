@@ -19,7 +19,7 @@ const hardware=(s,l)=>{
 };
 export function chartUI(s){
   const q=s.world.activeQuest,j=q?null:s.ops.job,p=s.player,f=s.front,l=laneAt(p.x),a=objective(s);
-  const chief=s.foes.find(e=>isChief(e.kind)&&e.lane===l);
+  const sleeper=s.world.dormant[l],chief=s.foes.find(e=>isChief(e.kind)&&e.lane===l)??sleeper;
   const pit=gatePit(s,l),enemy=chief?.kind||pit.kind,task=taskGoal(s),next=hiveGoal(s);
   const line=(symbol,title,metres,hint)=>'<div class="dispatch">'+I(symbol)+'<div><b>'+title+'</b><em>'+metres+' м</em><small>'+hint+'</small></div></div>';
   let report='';
@@ -33,7 +33,7 @@ export function chartUI(s){
     report+=line('nest',next.label,distance(p,next),hint);
   }
   if(s.sortie?.id!=='siege'){
-    report+=line('kill',foes[enemy].name,distance(p,chief||pit),chief?'В бою · Страж фронта':'Логово · Глубина '+bossDepth(pit.gate)+' м');
+    report+=line('kill',foes[enemy].name,distance(p,chief||pit),chief?sleeper===chief?'Страж остался на прежней позиции':'В бою · Страж фронта':'Логово · Глубина '+bossDepth(pit.gate)+' м');
     if(!l)report+=line(a.kind==='medic'?'health':a.kind==='radio'?'tower':'gun',a.label,distance(p,a),
       a.kind==='medic'?'Лечение у шлагбаума':a.kind==='radio'?'Выживших '+survivors(s,a.i)+' · Вызов авиации':'Связи нет · Забери оружие');
   }
@@ -204,7 +204,9 @@ export function drawChart(s,page=0){
     for(let i=Math.max(0,startBand);i<=endBand;i++)sites(s,l,i,false).forEach(markHive);
   }
   for(let u of s.allies)if(!u.dead&&u.kind!=='plane')spot(X(u.x),Y(u.z),u.kind==='tank'?sz*.353:sz*.206,blue,paper,.736);
-  for(let u of s.foes){
+  const enemies=[...s.foes];
+  for(let i=Math.max(-1,startBand);i<=endBand;i++)if(w.sleep[i])enemies.push(...w.sleep[i]);
+  for(const u of enemies){
     const x=X(u.x),y=Y(u.z),r=sz*(isChief(u.kind)?.81:.328);
     path([[x-r,y-r*.81],[x+r,y-r*.81],[x,y+r]],paper,1,red);
   }

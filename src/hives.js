@@ -2,12 +2,12 @@
 // Only the neighbourhood of the player is visited by the simulation.
 import {SPAN,SIDE,WIDTH,EDGE,indexAt,randomSource,postFor,zoneKey,laneAt,worldID,
   bossDepth,gateKind,laneGate,isChief,pressure,getBand} from './front.js';
-import {bound,clearSpot,dist2,sq} from './field.js';
+import {bound,clearSpot,dist2,sq,sight} from './field.js';
 
 export const hiveNames={soft:'Улей',shell:'Бронированный',link:'Связанный',sky:'Воздушный',vent:'Разлом',gate:'Логово'};
 export const hiveLocked=h=>h.variant==='shell'?!(h.open>0):h.variant==='link'&&h.nodes.some(n=>!n.dead);
 export const hitReady=h=>!h.dead&&(!h.structure||h.structure==='node'||!hiveLocked(h));
-const neighbourhood=new WeakMap();
+const neighbourhood=new WeakMap(),forward=new WeakMap();
 const sightRadius=23;
 
 export function prepareWorld(s){
@@ -15,9 +15,18 @@ export function prepareWorld(s){
     gates:{'-1':0,1:0},victories:{'-1':0,1:0},block:{},breached:{},engaged:s.phase==='fight',
     taken:{},destroyed:0,paid:s.phase==='rest'?s.wave:s.wave-1,activeQuest:null,nav:0};
   const w=s.world;
+  w.breached??={};w.scars??={};
+  for(const pit of Object.values(w.breached))if(pit)w.scars[zoneKey(w,pit.lane,pit.i)]=pit;
+  // Rebuild the small indexes once after loading. A survivor can have crossed
+  // a sector boundary or a cut since leaving its home nest.
+  w.asleep={};w.dormant={};
+  for(const group of Object.values(w.sleep))for(const e of group)if(!e.dead){
+    trackSleeper(w,e,1);
+    if(e.guardian!=null)w.block[e.lane]??=e.guardian;
+  }
   for(const e of s.foes){
     e.lane??=laneAt(e.x);e.source??=worldID(w,e.lane,indexAt(e.z),'legacy');
-    if(e.guardian!=null)w.block[e.lane]??=e.guardian;
+    if(!e.dead&&e.guardian!=null)w.block[e.lane]??=e.guardian;
   }
   if(!s.range)nearHives(s);
 }
@@ -132,7 +141,7 @@ export function hitStructure(g,h,amount,crit=false){
   amount=Math.min(h.hp,Math.max(1,Math.round(amount)));
   // A new player sees the first brood leave before even a critical burst
   // can shatter the starting core. Veterans can break it immediately.
-  if(h.intro&&s.training?.active&&!h.released)amount=Math.min(amount,h.hp-1);
+  if(h.intro&&s.training?.active&&!(h.released>=2))amount=Math.min(amount,h.hp-1);
   if(!amount)return;
   h.hp-=amount;h.flash=.12;
   if(s.range){s.range.damage+=amount;s.range.total+=amount}
@@ -144,11 +153,11 @@ export function hitStructure(g,h,amount,crit=false){
   if(s.range)return;
   s.score+=core?520:120;
   if(core){
-    s.world.destroyed++;
+    s.world.destroyed++;forward.delete(s.world);
     g.drop('bio',h.x,h.z,5+Math.min(8,h.i));
-    g.drop('gun',h.x+.18,h.z+.6,1,Math.min(3,g.grade()+(h.lane?1:0)),true);
+    g.drop('gun',h.x+.18,h.z+.6,1,Math.min(3,g.grade()+(h.lane?1:0)),true,'cache'+h.uid);
     g.event('silence',{x:h.x,z:h.z});
-    g.notice('Улей уничтожен · Выводков больше нет','evolve');
+    g.notice(sources(s).length?'Улей уничтожен · Рядом ещё есть гнёзда':'Улей уничтожен · Выводок остановлен','evolve');
     if(!sources(s).length&&h.lane===laneAt(s.player.x)){
       s.world.exhausted=true;
       s.strikes=s.strikes.filter(z=>z.source!==-1&&!z.weather);
@@ -164,7 +173,7 @@ export function sectorClear(s,l,i){
   if(i<0)return true;
   const list=s.world.sites[zoneKey(s.world,l,i)];
   if(!list?.length||list.some(h=>!h.dead))return false;
-  const here=e=>!e.dead&&e.lane===l&&(e.home===i||indexAt(e.z)===i);
+  const here=e=>!e.dead&&(e.lane===l&&e.home===i||laneAt(e.x)===l&&indexAt(e.z)===i);
   return !s.foes.some(here)&&!s.ops?.queued?.some(here)&&!(s.world.asleep?.[zoneKey(s.world,l,i)]>0);
 }
 export function hiveGoal(s){
@@ -172,11 +181,18 @@ export function hiveGoal(s){
   const p=s.player,l=laneAt(p.x),i=Math.max(0,indexAt(p.z));
   const boss=s.foes.find(e=>e.guardian!=null&&e.lane===l&&!e.dead);
   if(boss)return {...boss,label:'Страж',kind:'chief'};
+  if(s.world.dormant[l])return {...s.world.dormant[l],label:'Страж',kind:'chief'};
   const closest=xs=>xs.reduce((v,x)=>!v||dist2(x,p)<dist2(v,p)?x:v,null);
-  let h=closest(nearHives(s).filter(x=>!x.dead&&x.lane===l&&x.i>=i-1));
+  let h=closest(nearHives(s).filter(x=>!x.dead&&x.lane===l));
   if(!h){
-    const j=Math.max(i+2,s.world.next?.[l]??0);
-    h=closest(sites(s,l,j,false).filter(x=>!x.dead));
+    let cache=forward.get(s.world);
+    if(!cache||cache.i!==i||cache.l!==l){
+      // Cache the first uncleared sector when returning through the rear.
+      let j=i;
+      while(s.world.sites[zoneKey(s.world,l,j)]?.every(u=>u.dead))j++;
+      cache={i,l,sites:sites(s,l,j,false)};forward.set(s.world,cache);
+    }
+    h=closest(cache.sites.filter(x=>!x.dead));
   }
   const gate=gatePit(s,l);
   if(!h||-h.z>-gate.z+3)return {...gate,kind:'chief',label:'Логово'};
@@ -241,7 +257,7 @@ export function waveStep(g,dt){
     if(h.open>0)h.open=Math.max(0,h.open-dt);
     if(h.flash>0)h.flash=Math.max(0,h.flash-dt);
     for(const node of h.nodes||[])if(node.flash>0)node.flash=Math.max(0,node.flash-dt);
-    if(!live.includes(h)&&h.warn){h.warn=0;h.pack=0;h.cd=.4}
+    if(!live.includes(h)&&(h.warn||h.pack)){h.warn=0;h.pack=0;h.cd=.4}
   }
   if(s.phase==='rest'){
     s.rest=Math.max(0,s.rest-dt);
@@ -250,7 +266,7 @@ export function waveStep(g,dt){
   }
   const max=Math.min(42,10+n*2+Math.max(0,Math.floor(pressure(s.player.z)*8)));
   if(live.length){
-    w.engaged=true;w.exhausted=false;
+    w.engaged=true;w.exhausted=false;w.gateOnly=false;
     s.spawnCD=Math.max(0,s.spawnCD-dt);
     if(!s.spawnCD&&s.spawned<s.total){
       for(const h of live){
@@ -272,16 +288,49 @@ export function waveStep(g,dt){
   // Spending the entire budget and destroying all enrolled mouths are both
   // valid endings. Moving away from a live nest merely suspends its budget.
   const spent=s.spawned>=s.total;
-  const lost=w.exhausted;
+  const lost=w.exhausted||w.gateOnly&&!live.length;
   if(!spent&&(!lost||live.length))return;
   if(!live.length&&lost){s.total=s.spawned;s.waveBoss=false}
-  if(s.foes.some(e=>!e.dead&&e.lane===laneAt(s.player.x)&&!e.stranded))return;
+  let fighting=false;
+  for(const e of s.foes)if(!e.dead&&blocksWave(s,e,dt))fighting=true;
+  if(fighting)return;
   if(s.waveBoss&&live.length){
-    s.waveBoss=false;s.total++;g.spawn('boss',live[0],true);return;
+    const h=live[0];
+    s.waveBoss=false;s.total++;g.event('hatch',h);h.emission=1.25;g.spawn('boss',h,true);return;
   }
   if(w.engaged)clearWave(g);
 }
 
+// A blocked straggler remains alive, visible on the chart and necessary
+// to secure its home sector. It cannot hold the whole front indefinitely.
+function blocksWave(s,e,dt){
+  const p=s.player,d=dist2(e,p),l=laneAt(p.x);
+  if(e.lane!==l&&laneAt(e.x)!==l)return false;
+  if(isChief(e.kind)||e.rise>0||e.plan||e.wind>0||e.charge>0){e.stall=null;e.stranded=false;return true}
+  const metres=Math.sqrt(d),st=e.stall;
+  if(!st||metres<st.best-.86||metres<3.3){
+    e.stall={best:metres,wait:0};e.stranded=false;return true;
+  }
+  st.wait+=dt;
+  if(st.wait>3&&!st.reroute){e.checkAt=0;e.route=null;e.hunter=true;st.reroute=true}
+  if(st.wait>11){
+    if(metres>16||!sight(e,p,1,s.world))e.stranded=true;
+    else if(!e.stranded){st.best=metres;st.wait=0}
+  }
+  return !e.stranded;
+}
+
+function trackSleeper(w,e,delta){
+  const here=zoneKey(w,laneAt(e.x),indexAt(e.z)),home=zoneKey(w,e.lane,e.home??indexAt(e.z));
+  for(const k of here===home?[here]:[here,home]){
+    const n=(w.asleep[k]||0)+delta;
+    if(n>0)w.asleep[k]=n;else delete w.asleep[k];
+  }
+  if(e.guardian!=null){
+    if(delta>0)w.dormant[e.lane]={id:e.id,x:e.x,z:e.z,kind:e.kind,lane:e.lane};
+    else delete w.dormant[e.lane];
+  }
+}
 // Dormant creatures retain their exact position, health, origin, attack clocks
 // and identity. A resting creature cannot hold a wave on a different front.
 export function streamEnemies(s){
@@ -289,26 +338,23 @@ export function streamEnemies(s){
   const p=s.player,w=s.world;
   if(w.wake&&dist2(w.wake,p)<1.44&&s.time<w.check)return;
   w.wake={x:p.x,z:p.z};w.check=s.time+.41;
-  const counts=w.asleep??={};
   for(let j=s.foes.length-1;j>=0;j--){
     const e=s.foes[j];
     if(e.dead||e.vault||dist2(p,e)<36**2)continue;
     const key=indexAt(e.z);
     (w.sleep[key]??=[]).push(e);
-    const home=zoneKey(w,e.lane,e.home??key);
-    counts[home]=(counts[home]||0)+1;
+    trackSleeper(w,e,1);
     s.foes.splice(j,1);
     s.strikes=s.strikes.filter(a=>a.source!==e.id&&a.owner!==e.id);
     // A suspended wind-up has to be announced again on waking.
-    e.wind=0;e.charge=0;e.plan=null;e.cd=Math.max(.8,e.cd);
+    e.wind=0;e.charge=0;e.plan=null;e.run=null;e.stranded=false;e.stall=null;e.cd=Math.max(.8,e.cd);
   }
   const band=indexAt(p.z);
   for(let i=Math.max(-1,band-1);i<=band+1;i++){
     const list=w.sleep[i];if(!list)continue;
     for(let j=list.length-1;j>=0&&s.foes.length<42;j--){
       const e=list[j];if(dist2(p,e)>30**2)continue;
-      const home=zoneKey(w,e.lane,e.home??i);
-      if(--counts[home]<=0)delete counts[home];
+      trackSleeper(w,e,-1);
       list.splice(j,1);s.foes.push(e);
     }
     if(!list.length)delete w.sleep[i];

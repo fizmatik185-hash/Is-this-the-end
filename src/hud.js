@@ -127,7 +127,7 @@ export class Hud {
     }
     for(const k of Object.keys(organs))$('mark-'+k).hidden=!p.organs[k];
     set('pts',fmt(s.range?s.range.total:s.score));set('kills',s.kills);set('combo',s.combo>=3?'×'+s.combo:'');
-    let boss=s.foes.find(e=>isChief(e.kind));
+    const boss=s.foes.find(e=>isChief(e.kind)&&(s.range||e.lane===laneAt(p.x)));
     $('bossBar').hidden=!boss;
     if(boss){
       set('chiefName',foes[boss.kind].name);set('weak',shielded(boss)?'Разбей узлы':boss.plan?({bastion:'В сторону!',breaker:'Между линий!',matron:'Из круга!'})[boss.kind]||'Уклоняйся':boss.screen?'Щит · '+Math.ceil(boss.screen.left)+' с':boss.exposed>0?'+75% урона':'');

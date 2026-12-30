@@ -5,7 +5,7 @@ import {poseSoldier} from './soldier.js';
 import {hiveLocked,gatePit,nearHives} from './hives.js';
 import {visiblePosts} from './outposts.js';
 import {section,SECTION,CUT_TIME,depthLimit} from './boundaries.js';
-import {WIDTH,SIDE,EDGE,indexAt,laneAt,getBand} from './front.js';
+import {WIDTH,SIDE,EDGE,indexAt,zoneKey,laneAt,getBand} from './front.js';
 import {elevation,TAU,dist2} from './field.js';
 
 const V=T.Vector3;
@@ -18,7 +18,10 @@ function brood(v,s,t){
     if(!v.near(h.x,h.z,4))return;
     const big=h.variant==='gate',y=elevation(h.x,h.z),size=big?1.33:1;
     const color=h.flash>.035?lit(0xffd3c0,2.07):0xffffff;
-    poseNest((g,m)=>v.batch.put(g,m,color),kit,h,t,matrix(h.x,y,h.z,0,0,0,size));
+    // Fold the mouth down under the emerging guardian, keeping its silhouette
+    // and the lines of its first attack visible against the ground.
+    const tall=big&&h.breached?.19+.81*Math.min(1,(h.emission||0)/1.25):1;
+    poseNest((g,m)=>v.batch.put(g,m,color),kit,h,t,matrix(h.x,y,h.z,0,0,0,size,size*tall,size));
     fx.shadow(h.x,h.z,2.182*size,2.035*size,0,0x32151b);
     if(h.dead)return;
     const ready=h.warn>0||h.emission>0;
@@ -48,9 +51,11 @@ function brood(v,s,t){
   const l=laneAt(s.player.x);
   const gate=gatePit(s,l);
   const coming=s.foes.find(e=>e.guardian!=null&&e.lane===l);
-  draw({...gate,variant:'gate',emission:coming?.rise||0});
-  const old=s.world.breached[l];
-  if(old)draw({...old,dead:true});
+  draw({...gate,variant:'gate',breached:s.world.block[l]!=null,emission:coming?.rise||0});
+  for(let i=Math.max(0,indexAt(s.player.z)-1);i<=indexAt(s.player.z)+1;i++){
+    const old=s.world.scars[zoneKey(s.world,l,i)];
+    if(old)draw({...old,dead:true});
+  }
 }
 function barriers(v,s,t){
   const w=s.world,kit=v.libs.kit,fx=v.fx;
@@ -147,6 +152,11 @@ function patient(v,s,t){
 }
 function signals(v,s,t){
   const fx=v.fx;
+  for(const u of s.ops.queued||[]){
+    if(!v.near(u.x,u.z,3))continue;
+    fx.ground('hoop',u.x,u.z,.46+1.21*(1-u.wait/.68),0xff9266,.22);
+    fx.glow(point(u,.55),1.26+.41*Math.sin(23*t),0xff5332);
+  }
   for(const e of s.foes){
     if(e.kind==='burrow'&&e.motion>0){
       for(let j=1;j<6;j++){

@@ -118,7 +118,9 @@ function outsideRect(e,o){
 }
 export function confine(e,w,flight=false,oldX=e.x){
   if(!w){e.x=Math.max(-WIDTH,Math.min(WIDTH,e.x));return}
-  if(!flight)for(const o of nearbyWalls(w,e.z))outsideRect(e,o);
+  // Even hovering attackers need clear space. Hiding in a gun slit would
+  // otherwise let them shoot out of a panel without being targetable.
+  for(const o of nearbyWalls(w,e.z))outsideRect(e,o);
   const l=Math.sign(e.x),d=Math.abs(e.x)-WIDTH;
   if(Math.abs(d)<e.r+.13&&!gap(w,l,e.z,e.r)){
     const old=oldX*l>WIDTH?1:-1;

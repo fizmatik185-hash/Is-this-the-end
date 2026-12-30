@@ -28,7 +28,7 @@ export function issue(g,id){
   if(!u||s.range||s.offering||s.phase==='dead')return false;
   if(id==='hold'){
     u.anchor=u.anchor?null:{x:p.x,z:p.z};
-    g.notice(u.anchor?'Отряд держит позицию':'Отряд следует за тобой','radio');
+    g.notice(u.anchor?'Оборона · По ульям только вручную':'Отряд следует за тобой','radio');
     return true;
   }
   if(radioTime(s))return false;
@@ -152,10 +152,11 @@ export function tickPartner(g,a,dt){
   const gun=role==='gunner',barrage=gun&&u.barrage>t,med=role==='medic';
   const dest=postOffset(s,a),distance=Math.sqrt(dist2(dest,a));
   a.age+=dt;a.motion=0;
-  if(distance>.59){    const turn=chase(a,dest,aimTo(a,dest),distance,s.world);
+  if(distance>.59){
+    const turn=chase(a,dest,aimTo(a,dest),distance,s.world);
     const stride=dt*Math.min(4.2+distance*1.39+p.stats.rush*.059,13);
     a.dir=turn;a.walk+=stride*2.56;a.motion=.9;a.movingSince=(a.movingSince||0)+dt;
-    a.x+=stride*Math.sin(turn);a.z+=stride*Math.cos(turn);g.avoidTanks(a);resolve(a,false,s.world);
+    const oldX=a.x;a.x+=stride*Math.sin(turn);a.z+=stride*Math.cos(turn);g.avoidTanks(a);resolve(a,false,s.world,oldX);
   }else {a.movingSince=0;a.route=null}
   if(med&&a.help<=t){
     let victim=dist2(p,a)<7**2&&p.hp<p.maxHp-3?p:null;

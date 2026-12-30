@@ -12,19 +12,21 @@ await build({entryPoints:['src/entry.js'],outfile:dir+'/game.js',bundle:true,min
 // edition link and distinct entry assets so returning players load the
 // correct interface on the first visit, without losing their save.
 if(!debug){
-  await rename(dir+'/game.js',dir+'/looks.js');
-  await rename(dir+'/game.css',dir+'/looks.css');
-  const html=(await readFile(dir+'/index.html','utf8')).replace('game.js','looks.js')
-    .replace('game.css','looks.css');
+  await rename(dir+'/game.js',dir+'/fronts.js');
+  await rename(dir+'/game.css',dir+'/fronts.css');
+  const html=(await readFile(dir+'/index.html','utf8')).replace('game.js','fronts.js')
+    .replace('game.css','fronts.css');
   await writeFile(dir+'/index.html',html);
   await writeFile(dir+'/winter.html',html);
   await writeFile(dir+'/squad.html',html);
   await writeFile(dir+'/looks.html',html);
+  await writeFile(dir+'/fronts.html',html);
 }
 let files=['./'];
 const hash=createHash('sha256');
 for(const f of (await readdir(dir,{recursive:true,withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){
   if(f.isFile()&&f.name!=='sw.js'&&f.name!=='.nojekyll'&&f.name!=='preview.jpg'){
+    if(!debug&&/^(?:winter|squad|looks)\.(js|css)$/.test(f.name))continue;
     const path=f.parentPath.replaceAll('\\','/')+'/'+f.name;
     hash.update(await readFile(path));files.push('./'+path.slice(dir.length+1));
   }
@@ -66,11 +68,11 @@ if(!debug&&process.argv.includes('--single')){
     let mime=mimes[extname(file)];if(mime){data[file.slice(2)]='data:'+mime+';base64,'+(await readFile(dir+'/'+file)).toString('base64')}
   }
   const inline=s=>s.replace(/(?:img|audio|fonts)\/[\w.-]+/g,n=>data[n]||n);
-  const js=(await readFile(dir+'/looks.js','utf8')).replace(/<\/script/gi,'<\\/script');
-  const inlineCSS=inline(await readFile(dir+'/looks.css','utf8'));
+  const js=(await readFile(dir+'/fronts.js','utf8')).replace(/<\/script/gi,'<\\/script');
+  const inlineCSS=inline(await readFile(dir+'/fronts.css','utf8'));
   let html=inline((await readFile(dir+'/index.html','utf8')).replace(/<link rel="preload"[^>]*>/,'').replace(/<meta property="og:image[^>]*>/g,'')).replace(/<link rel="manifest"[^>]*>/,'')
-    .replace('<link rel="stylesheet" href="looks.css">',()=>'<style>'+inlineCSS+'</style>');
-  function attach(source){return source.replace('<script src="looks.js" defer></script>',()=>'<script>window.LOCAL_ASSETS='+JSON.stringify(Object.fromEntries(Object.entries(data).filter(([k])=>k.endsWith('.ogg')||k.endsWith('.webp')&&!['img/stage.webp','img/skins.webp'].includes(k))))+';<\/script><script>'+js+'<\/script>')}
+    .replace('<link rel="stylesheet" href="fronts.css">',()=>'<style>'+inlineCSS+'</style>');
+  function attach(source){return source.replace('<script src="fronts.js" defer></script>',()=>'<script>window.LOCAL_ASSETS='+JSON.stringify(Object.fromEntries(Object.entries(data).filter(([k])=>k.endsWith('.ogg')||k.endsWith('.webp')&&!['img/stage.webp','img/skins.webp'].includes(k))))+';<\/script><script>'+js+'<\/script>')}
   await mkdir('delivery',{recursive:true});
   const notices=await Promise.all(files.filter(n=>n.endsWith('license.txt')).map(n=>readFile(dir+'/'+n,'utf8')));
   const license=notices.join('\n\n').replaceAll('&','&amp;').replaceAll('<','&lt;');

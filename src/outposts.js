@@ -1,4 +1,4 @@
-import {zoneKey,postFor,indexAt,laneAt,stationKey,recordOf,medic} from './front.js';
+import {zoneKey,postFor,indexAt,laneAt,survivors,medic} from './front.js';
 import {dist2,aimTo,delta,sight,bound} from './field.js';
 import {connected,nearbyWalls,rectDistance,wallHit} from './boundaries.js';
 import {sectorClear} from './hives.js';
@@ -43,7 +43,7 @@ export function visiblePosts(s){
 }
 function deploy(g,post,job){
   const tower=job==='turret',side=post.l||Math.sign(post.x);
-  const x=post.x+(tower?-2.79*side:post.base?0:-.97*side),z=post.z+(tower?-3.99:.12);
+  const x=post.x+(tower?-2.79*side:post.base?0:-1.86*side),z=post.z+(tower?-3.99:post.base?.12:1.46);
   const a=g.ally(tower?'turret':'soldier',x,z);
   a.post=post.id;a.duty=job;a.hp=post[job];a.maxHp=tower?238:132;
   a.r=tower?.55:.4;a.a=a.turret=Math.PI;a.travel=0;a.dir=Math.PI;
@@ -68,8 +68,9 @@ export function wakeForts(g){
   for(let j=Math.max(-1,i-1);j<=i+1;j++)for(const l of [-1,0,1]){
     const site=fortAt(l,j);
     if(!site||dist2(site,p)>40**2)continue;
-    const u=w.posts[zoneKey(w,l,j)]||createFort(w,l,j);
-    if(!l&&j>0&&recordOf(s,j)[stationKey(j,0)]===0)u.npc=0;
+    const known=w.posts[zoneKey(w,l,j)];
+    const u=known||createFort(w,l,j);
+    if(!known&&!l&&j>0&&!survivors(s,j))u.npc=0;
     for(const job of ['npc','turret'])if(u[job]>0&&!active.has(u.id+job))deploy(g,u,job);
   }
   w.postWake={x:p.x,z:p.z};
@@ -84,8 +85,8 @@ export function fortTick(g,dt){
       if(!u.base){
         if(!u.turret){u.turret=238;deploy(g,u,'turret')}
         for(const a of s.allies)if(a.post===u.id)a.hp=a.maxHp;
-        g.drop('aid',u.x,u.z+1.8,48,0,true);
-        g.drop('gun',u.x+1.14,u.z+.67,1,Math.min(3,g.grade()+1),true);
+        g.drop('aid',u.x,u.z+1.8,48,0,true,'fort-aid');
+        g.drop('gun',u.x+1.14,u.z+.67,1,Math.min(3,g.grade()+1),true,'fort-crate');
         g.notice('Опорный пункт '+u.number+' · Припасы у ворот','radio');
       }
     }

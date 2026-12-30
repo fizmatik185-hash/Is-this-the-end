@@ -137,7 +137,7 @@ function primary(g,k,a,d,range,crit,target,extra){
       for(let i=-1;i<=1;i++){
         const span=.423+(i+1)*.107;
         const loc={x:x+i*1.59*Math.cos(a),z:z-i*1.59*Math.sin(a)};
-        if(connected(s.world,p,loc,false))s.strikes.push({...loc,r:1.917,life:span,span,source:-4,damage:d*.55});
+        if(connected(s.world,p,loc,false))s.strikes.push({...loc,r:1.917,life:span,span,source:-4,precise:!!(p.precise&&target?.structure),damage:d*.55});
       }
       break;
     }
@@ -224,7 +224,7 @@ export function flyingSaw(g,b,dt){
   const moved=hardDistance(s.world,b.x,b.z,b.dx,b.dz,d);
   if(moved<d){if(b.returning)return true;b.cap=b.travel+moved}
   b.x+=b.dx*moved;b.z+=b.dz*moved;b.life-=dt;b.travel+=moved;
-  for(const e of g.targets()){
+  for(const e of g.targets(b.precise)){
     if(e.dead||b.contacts.includes(e.id)||dist2(e,b)>(e.r+.51)**2||!connected(s.world,e,b))continue;
     b.contacts.push(e.id);b.bloody=true;
     if(has(s,'bile'))e.corrosion=1.1;
@@ -243,7 +243,7 @@ export function flyingSaw(g,b,dt){
   }
   if(b.travel>=Math.min(b.cap,b.range)||Math.abs(b.x)>66){
     b.returning=true;b.contacts=[];b.life=2.41;
-    if(has(s,'cannon'))g.blast(b.x,b.z,2.26,b.damage*.69,true,'blade');
+    if(has(s,'cannon'))g.blast(b.x,b.z,2.26,b.damage*.69,true,'blade',true,b.precise);
   }
   return false;
 }

@@ -176,7 +176,7 @@ export class View {
     let p=s.player;
     let ease=instant?1:1-Math.exp(-dt*8.4);
     let lead=p.trigger?.58:.31;
-    const boss=s.foes.find(e=>isChief(e.kind)&&!e.dead);
+    const boss=s.foes.find(e=>isChief(e.kind)&&!e.dead&&(s.range||e.lane===laneAt(p.x)));
     // Widen the framing for a boss, preserving the sticks' north-up axes.
     // Bias along the line of fire just enough to see an airborne hit tell.
     const aspect=this.camera.aspect,base=this.baseDistance*(p.ride?1.18:1);
