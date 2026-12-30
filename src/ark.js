@@ -1,5 +1,6 @@
 import {TAU,dist2,aimTo,resolve,clearSpot,LIMIT,bound} from './field.js';
-import {REAR,isChief} from './front.js';
+import {birthPoint} from './hives.js';
+import {REAR,isChief,laneAt} from './front.js';
 
 // Every five real minutes of simulation, independent of a fast or slow route.
 // There is only one guardian at once, even at a distance threshold or on a
@@ -7,8 +8,10 @@ import {REAR,isChief} from './front.js';
 export function dispatchArk(g){
   const s=g.s,d=s.ops;
   if(s.range||s.time<(d.nextArk??300)||s.foes.length>=42||s.foes.some(e=>isChief(e.kind)&&!e.dead))return;
-  if(s.phase==='rest')g.nextWave(s.wave+1);
-  const e=g.spawn('ark');s.total++;
+  const mouth=birthPoint(s);
+  if(!mouth||s.phase==='rest')return;
+  g.event('hatch',{x:mouth.x,z:mouth.z});
+  const e=g.spawn('ark',mouth,true);s.total++;
   d.nextArk=(Math.floor(s.time/300)+1)*300;
   launch(g,e,Math.min(3,Math.floor(s.time/300)));
 }
@@ -25,9 +28,9 @@ function shield(g,e){
     const theta=aimTo(p,e)-.86+2.4*i;
     pos.x=bound(p.x+Math.sin(theta)*5.72,-LIMIT+1,LIMIT-1);
     pos.z=Math.min(REAR-1,p.z+Math.cos(theta)*5.72);
-    if(dist2(p,pos)>12&&clearSpot(pos.x,pos.z,1.03)&&!s.allies.some(a=>a.kind==='tank'&&dist2(a,pos)<9))break;
+    if(dist2(p,pos)>12&&laneAt(pos.x)===laneAt(p.x)&&clearSpot(pos.x,pos.z,1.03,s.world)&&!s.allies.some(a=>a.kind==='tank'&&dist2(a,pos)<9))break;
   }
-  resolve(pos);
+  resolve(pos,false,s.world);
   e.phase++;e.screen={...pos,left:16,charge:0};e.exposed=0;
   if(!s.range)s.unit.ready=Math.min(s.time,s.unit.ready);
   g.event('pulse',{...pos,r:2.7,color:0x93fcff});
@@ -75,8 +78,7 @@ export function arkVolley(g,e){
     for(let i=0;i<n;i++)g.projectile(e,i*TAU/n+here,e.damage*.53,5.37,17,'venom',p,.14);
   }else{
     for(let i=0;i<2+stage&&s.foes.length<42;i++){
-      const b=g.spawn(i%2?'wing':'skitter');s.total++;
-      b.x=e.x+Math.sin(i*2.4)*2.36;b.z=e.z+Math.cos(i*2.4)*2.36;resolve(b,!!b.fly);
+      g.spawn(i%2?'wing':'skitter',e,true);s.total++;
     }
   }
   if(stage>=2&&round!==1){

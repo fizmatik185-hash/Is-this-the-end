@@ -153,7 +153,8 @@ test('bone rain aims beyond a bunker and hits with a delay. The rifle cannot do 
     g.s.front.wakeX=p.x;g.s.front.wakeZ=p.z;
     const e=dummy(g,o.z+3.2,o.x);
     run(g);
-    assert.equal(p.target,forms.length?e.id:-1);
+    if(forms.length)assert.equal(p.target,e.id);
+    else assert.ok(g.targets().some(h=>h.structure&&h.id===p.target),'visible nest beats a hidden creature');
     assert.equal(e.hp,e.maxHp);
     run(g,48,false);assert.equal(e.hp<e.maxHp,!!forms.length);
   }

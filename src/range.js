@@ -1,3 +1,4 @@
+import {bindRoots} from './wildlife.js';
 import {mount,dismount} from './armor.js';
 import {order} from './catalog.js';
 import {install} from './fusion.js';
@@ -7,7 +8,7 @@ import {chiefs} from './front.js';
 
 // The range shares weapons, enemies, physics and telegraphs with the campaign.
 // Its state is created on demand and is never sent to a save or a high score.
-export const lanes=['Мишени','Стая','Царица','Звонарь','Владыка','Ковчег'];
+export const lanes=['Мишени','Стая','Царица','Звонарь','Владыка','Ковчег','Осадник','Матка корней','Ледокол'];
 export function rangeLoadout(g,forms,base){
   const s=g.s;
   if(!s.range||!Array.isArray(forms)||!forms.every(k=>order.includes(k))||!order.includes(base))return false;
@@ -36,7 +37,7 @@ export function resetLane(g,lane){
   if(!s.range)return false;
   lane=(lane+lanes.length)%lanes.length;
   s.range={lane,total:0,history:new Float32Array(120),frame:0,damage:0,last:0,dps:0};
-  s.loot=[];s.shots=[];s.allies=[];s.foes=[];s.corpses=[];s.strikes=[];s.zones=[];
+  s.world.gas=[];s.loot=[];s.shots=[];s.allies=[];s.foes=[];s.corpses=[];s.strikes=[];s.zones=[];
   s.score=s.kills=s.combo=s.comboTime=s.bosses=s.peak=s.spawned=0;
   s.total=8;s.spawnCD=0;
   s.phase='fight';s.offering=null;s.source='';s.organ=null;s.front.air=null;
@@ -70,6 +71,7 @@ function fill(g){
     Object.assign(e,{roar:1.3,hp:e.maxHp*4,maxHp:e.maxHp*4});
     if(!s.player.x&&!s.player.z)Object.assign(e,{x:0,z:-9.78,a:0});
     if(e.kind==='ark')launch(g,e,3);
+    if(e.kind==='matron')bindRoots(g,e);
   }
   s.spawnCD=1.45;s.total=s.foes.length;
 }

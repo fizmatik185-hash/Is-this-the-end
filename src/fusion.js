@@ -1,5 +1,6 @@
 import {weapons,order,calculate,rangeOf} from './catalog.js';
 import {has,reaction,reach,feed} from './reactions.js';
+import {connected,hardDistance} from './boundaries.js';
 import {isChief} from './front.js';
 import {delta,dist2,angle,aimTo,sight,bound,resolve} from './field.js';
 
@@ -44,7 +45,7 @@ export function chill(g,e){
   e.chill=1.52;e.coldHits=(e.coldHits||0)+1;
   if(e.coldHits>=3){
     e.coldHits=0;
-    if(!isChief(e.kind))e.stun=Math.max(.638,e.stun);
+    if(!e.structure&&!isChief(e.kind))e.stun=Math.max(.638,e.stun);
     g.event('spark',{x:e.x,z:e.z,h:e.h+.62,color:0x97efff});
   }
 }
@@ -52,7 +53,7 @@ function chainLightning(g,t,d,crit,count){
   const from=[];
   while(t&&from.length<count){
     from.push(t);t.stun=Math.max(t.stun,.25);
-    const n=g.nearest(t,5.5,from,true);
+    const n=g.nearest(t,5.5,from);
     if(n){
       g.event('ray',{x:t.x,z:t.z,h:t.h+.7,x2:n.x,z2:n.z,h2:n.h+.7,style:'arc',hit:true});
       g.damage(n,d*.84**from.length,true,crit);
@@ -68,8 +69,8 @@ function primary(g,k,a,d,range,crit,target,extra){
     case 'triple':for(let v=-1;v<=1;v++)beam(a+.20*v,.16,has(s,'laser')?3:1,d,has(s,'laser')?'laser':'triple',v!==0);break;
     case 'bite':{
       let fed=false,seared=false;
-      for(const e of s.foes)if(!e.dead&&dist2(p,e)<(reach(s)+e.r)**2&&
-          (Math.abs(delta(a,aimTo(p,e)))<1.24||dist2(p,e)<1)&&sight(p,e,1.24)){
+      for(const e of g.targets())if(!e.dead&&dist2(p,e)<(reach(s)+e.r)**2&&
+          (Math.abs(delta(a,aimTo(p,e)))<1.24||dist2(p,e)<1)&&sight(p,e,1.24,s.world)){
         if(e.burn>0)seared=true;
         g.damage(e,d*1.52,true,crit);fed=true;
       }
@@ -81,7 +82,7 @@ function primary(g,k,a,d,range,crit,target,extra){
     }
     case 'flame':{
       const laser=has(s,'laser'),arc=has(s,'triple')?.628:.49;
-      for(const e of s.foes)if(!e.dead&&dist2(p,e)<(range+e.r)**2&&(Math.abs(delta(a,aimTo(p,e)))<arc||dist2(p,e)<1)&&sight(p,e,1.14)){
+      for(const e of g.targets())if(!e.dead&&dist2(p,e)<(range+e.r)**2&&(Math.abs(delta(a,aimTo(p,e)))<arc||dist2(p,e)<1)&&sight(p,e,1.14,s.world)){
         g.damage(e,d,true,crit);e.burn=2.5;e.firePower=Math.max(e.firePower||0,d*.78);
       }
       if(laser){
@@ -116,7 +117,7 @@ function primary(g,k,a,d,range,crit,target,extra){
     }
     case 'harpoon':{
       let e=beam(a,.29,1);
-      if(e&&!e.dead&&!isChief(e.kind)){
+      if(e&&!e.dead&&!e.structure&&!isChief(e.kind)){
         e.pull=.357;e.stun=Math.max(e.stun,.421);e.charge=0;
         if(has(s,'bite'))feed(p,1);
       }
@@ -135,7 +136,8 @@ function primary(g,k,a,d,range,crit,target,extra){
       const x=p.x+Math.sin(a)*dist,z=p.z+Math.cos(a)*dist;
       for(let i=-1;i<=1;i++){
         const span=.423+(i+1)*.107;
-        s.strikes.push({x:x+i*1.59*Math.cos(a),z:z-i*1.59*Math.sin(a),r:1.917,life:span,span,source:-4,damage:d*.55});
+        const loc={x:x+i*1.59*Math.cos(a),z:z-i*1.59*Math.sin(a)};
+        if(connected(s.world,p,loc,false))s.strikes.push({...loc,r:1.917,life:span,span,source:-4,damage:d*.55});
       }
       break;
     }
@@ -147,10 +149,17 @@ export function firePrimary(g,p){
   const s=g.s,form=p.form,a=p.a,crit=g.rng()<g.stats.crit;
   const {range,rate}=g.stats;
   const d=g.stats.damage*(crit?2:1),h=p.h+1.24;
-  const target=s.foes.find(e=>e.id===p.target&&!e.dead);
+  const target=g.targets().find(e=>e.id===p.target&&!e.dead);
   p.shots++;p.recoil=.12;p.cd+=1/rate;
   g.event('fire',{kind:form,x:p.x,z:p.z,h,a});
   primary(g,form,a,d,range,crit,target,false);
+  if(p.organs.bastion&&p.shots%4===0)
+    g.ray(a,p.x,p.z,Math.max(16,range),.24,9,(35+20*p.organs.bastion)*secondaryPower(p),true,'laser',h);
+  if(p.organs.breaker&&!(p.clocks.shard>s.time)){
+    p.clocks.shard=s.time+2.2-.31*p.organs.breaker;
+    const hit=g.ray(a,p.x,p.z,Math.max(15,range),.29,3,51*secondaryPower(p),true,'frost',h);
+    if(hit&&!isChief(hit.kind)&&!hit.structure)hit.stun=Math.max(1.22,hit.stun);
+  }
   if(s.forms.length<2)return;
   const power=secondaryPower(p);
   if(form!=='rifle'&&s.forms.includes('rifle')&&p.shots%5===0)
@@ -172,7 +181,7 @@ export function fireGrafts(g,p,dt,target){
   p.biting=Math.max(0,(p.biting||0)-dt);
   if(has(s,'watch')&&(clock.watch||0)<=s.time){
     const from=eyePosition(p,s.time);
-    const other=g.nearest(from,12,target?[target]:null)||g.nearest(from,12);
+    const other=connected(s.world,p,from)?g.nearest(from,12,target?[target]:null)||g.nearest(from,12):null;
     if(other){
       clock.watch=s.time+cd.watch;
       const aim=aimTo(from,other);
@@ -184,13 +193,13 @@ export function fireGrafts(g,p,dt,target){
   // tap over the next few ticks using its original heading and readiness.
   if(!p.trigger){
     if(p.volley==null||s.time-p.volley>.119)return;
-    target=s.foes.find(e=>e.id===p.volleyTarget&&!e.dead);
+    target=g.targets().find(e=>e.id===p.volleyTarget&&!e.dead);
   }
   const ready=p.trigger?s.time:p.volley,a=p.trigger?p.a:p.volleyYaw;
   let sent=0;
   for(const k of forms){
     if(k===p.form||k==='rifle'||k==='triple'||k==='watch'||clock[k]>ready)continue;
-    if(k==='bite'&&!s.foes.some(e=>!e.dead&&dist2(e,p)<(reach(s)+e.r)**2))continue;
+    if(k==='bite'&&!g.targets().some(e=>!e.dead&&dist2(e,p)<(reach(s)+e.r)**2))continue;
     const w=weapons[k],power=secondaryPower(p);
     const range=rangeOf(k,p,forms);
     const u=target&&!target.dead&&dist2(p,target)<range*range?target:null;
@@ -212,15 +221,17 @@ export function flyingSaw(g,b,dt){
     b.h+=(p.h+.82-b.h)*Math.min(1,dt*7);
   }
   const d=b.speed*dt*(b.returning?1.29:1);
-  b.x+=b.dx*d;b.z+=b.dz*d;b.life-=dt;b.travel+=d;
-  for(const e of s.foes){
-    if(e.dead||b.contacts.includes(e.id)||dist2(e,b)>(e.r+.51)**2)continue;
+  const moved=hardDistance(s.world,b.x,b.z,b.dx,b.dz,d);
+  if(moved<d){if(b.returning)return true;b.cap=b.travel+moved}
+  b.x+=b.dx*moved;b.z+=b.dz*moved;b.life-=dt;b.travel+=moved;
+  for(const e of g.targets()){
+    if(e.dead||b.contacts.includes(e.id)||dist2(e,b)>(e.r+.51)**2||!connected(s.world,e,b))continue;
     b.contacts.push(e.id);b.bloody=true;
     if(has(s,'bile'))e.corrosion=1.1;
     if(has(s,'frost'))chill(g,e);
-    if((b.fork&&has(s,'arc'))||b.returning&&has(s,'harpoon')&&!isChief(e.kind)){
+    if((b.fork&&has(s,'arc'))||b.returning&&has(s,'harpoon')&&!e.structure&&!isChief(e.kind)){
       e.stun=Math.max(e.stun,.182);
-      if(b.returning&&has(s,'harpoon')&&!isChief(e.kind))e.pull=.174;
+      if(b.returning&&has(s,'harpoon')&&!e.structure&&!isChief(e.kind))e.pull=.174;
     }
     g.damage(e,b.damage,true);
     g.event('spark',{x:b.x,z:b.z,h:b.h,color:0xffd69c});
@@ -230,7 +241,7 @@ export function flyingSaw(g,b,dt){
     if(caught&&b.bloody&&has(s,'bite'))feed(p,1);
     return b.life<=0||caught;
   }
-  if(b.travel>=Math.min(b.cap,b.range)||Math.abs(b.x)>33){
+  if(b.travel>=Math.min(b.cap,b.range)||Math.abs(b.x)>66){
     b.returning=true;b.contacts=[];b.life=2.41;
     if(has(s,'cannon'))g.blast(b.x,b.z,2.26,b.damage*.69,true,'blade');
   }
@@ -240,5 +251,5 @@ export function dragTarget(g,e,dt){
   const p=g.s.player,t=aimTo(e,p),length=Math.sqrt(dist2(e,p));
   const step=bound(length-1.26,0,dt*19);
   e.x+=Math.sin(t)*step;e.z+=Math.cos(t)*step;e.pull-=dt;
-  resolve(e,!!e.fly);
+  resolve(e,!!e.fly,g.s.world);
 }

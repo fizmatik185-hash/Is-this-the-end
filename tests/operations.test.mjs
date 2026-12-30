@@ -39,7 +39,10 @@ test('mutating swarms hatch between frames, live bombs warn, and cover near comr
   const g=create(),s=g.s,p=s.player;
   s.ops.threats=['venom','hatch'];s.spawned=6;
   const a=g.spawn();assert.ok(a.nest);g.damage(a,1e5,true);
-  const n=s.foes.length;operations(g,STEP);assert.equal(s.foes.length,n+1);
+  const n=s.foes.length;operations(g,STEP);assert.equal(s.foes.length,n);
+  assert.ok(g.fx.some(f=>f.t==='hatch'));
+  operations(g,.7);assert.equal(s.foes.length,n+1);
+  assert.equal(s.foes.at(-1).source,a.source);assert.ok(s.foes.at(-1).rise>0);
   s.ops.threats=['venom'];s.spawned=1;
   const b=g.spawn();b.x=p.x;b.z=p.z;assert.ok(b.bomb);
   g.damage(b,1e5,true);assert.ok(s.strikes.some(z=>z.source===-5));

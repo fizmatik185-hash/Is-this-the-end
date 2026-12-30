@@ -1,6 +1,7 @@
 // The same player stays in the world, visible through the hatch. The tracks
 // and the turret turn independently, so touch aiming needs no extra controls.
 import {bound,dist2,angle,delta,resolve} from './field.js';
+import {connected} from './boundaries.js';
 import {isChief} from './front.js';
 import {squadPower} from './squad.js';
 
@@ -11,7 +12,7 @@ export function mount(g,duration=35){
   p.ride={until:s.time+duration,dir:p.dir,gun:0,kick:0,boost:0,ram:0};
   p.r=1.12;p.h=p.vy=p.jumpCD=0;p.invul=Math.max(1.35,p.invul);
   if(s.tour.ability.hole)delete s.tour.ability.hole;
-  resolve(p);
+  resolve(p,false,s.world);
   if(!s.range){
     g.event('radio');g.event('pulse',{x:p.x,z:p.z,r:3.4,color:0xfdda81});
     g.notice('Т-34 · Вместо прыжка — таран','radio');
@@ -27,7 +28,7 @@ export function dismount(g,exit=true){
   const a=g.ally('tank',p.x,p.z);
   a.a=a.baseAngle=m.dir;a.turret=p.a;a.depart=s.time+14;
   a.hp=a.maxHp=510+40*s.wave;
-  p.invul=Math.max(p.invul,2);g.avoidTanks(p);resolve(p);
+  p.invul=Math.max(p.invul,2);g.avoidTanks(p);resolve(p,false,s.world);
   g.notice('Экипаж прикроет отход','radio');
 }
 export function steer(g,i,dt){
@@ -58,7 +59,7 @@ export function cannon(g,target){
   if(p.motion>.18&&m.ram<=0){
     m.ram=.14;
     for(const e of s.foes){
-      if(e.dead||e.fly||dist2(p,e)>(e.r+(boost?2.49:1.73))**2)continue;
+      if(e.dead||e.fly||dist2(p,e)>(e.r+(boost?2.49:1.73))**2||!connected(s.world,p,e))continue;
       if(!isChief(e.kind))e.stun=Math.max(e.stun,.23);
       g.damage(e,(boost?108:34)*power,true);
     }

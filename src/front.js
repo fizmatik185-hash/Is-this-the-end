@@ -5,8 +5,17 @@ export const indexAt=z=>Math.max(-1,Math.floor((HALF-z)/SPAN));
 export const postNumber=i=>String(i+6).padStart(2,'0');
 export const bossDepth=k=>56+k*80;
 export const guardians=['queen','herald','boss'];
-export const chiefs=[...guardians,'ark'];
-export const isChief=k=>k==='boss'||k==='queen'||k==='herald'||k==='ark';
+export const frontierBosses=['bastion','matron','breaker'];
+export const chiefs=[...guardians,'ark',...frontierBosses];
+export const isChief=k=>chiefs.includes(k);
+export const EDGE=64.5, SIDE=47.5;
+export const lanes=[-1,0,1];
+export const laneAt=x=>x < -WIDTH?-1:x>WIDTH?1:0;
+export const laneName=l=>l<0?'Джунгли':l>0?'Ледник':'Центр';
+export const gateKind=(s,l,i)=>l<0?'matron':l>0?'breaker':s.sortie?guardians[i%3]:['bastion',...guardians][i%4];
+export const laneGate=(s,l)=>l?s.world.gates[l]:s.front.gate;
+export const zoneKey=(w,l,i)=>w.seed+':'+l+':'+i;
+export const worldID=(w,l,i,site)=>zoneKey(w,l,i)+':'+site;
 export const pressure=z=>Math.min(1.6,Math.max(-.38,-z/115));
 // Whichever milestone comes first unlocks a tier. A rapid advance should
 // not consume all the late-game finds while the first wave is still alive.
@@ -44,6 +53,13 @@ export function postAt(i){
   const z=-i*SPAN+7+(rand()-.5)*2.36;
   const count=i===1?3:i===2?2:i===3?0:i===4?1:rand()<Math.min(.38,.63/(i-2))?1:0;
   return {x,z,i,count,number:postNumber(i)};
+}
+export function postFor(l,i){
+  if(!l)return postAt(i);
+  if(i<0)return null;
+  const rand=randomSource((l*654269)^(i*68543));
+  const count=i<2?2:i%3===2?0:rand()<Math.min(.72,3/i)?1:0;
+  return {x:l*(SIDE+(i%2?-5:5)),z:-i*SPAN+8,i,count,lane:l,number:(l<0?'Д':'Л')+postNumber(i)};
 }
 export const frontState=()=>({rev:2,best:0,cleared:0,gate:0,highWater:0,
   records:{},posts:0,rescued:0,cache:0,medWave:0,air:null,firstAid:false});
@@ -227,12 +243,45 @@ export function getBand(i){
       if(j%3===2)fallen.push([xx+r*.86,zz+.37,between(-3,3)]);
     }
   }
+  // Keep a full tank corridor next to the fence and reserve the interior
+  // of each fort. These reservations are identical in the tile worker.
+  for(let j=obstacles.length-1;j>=0;j--){
+    const o=obstacles[j];
+    if(Math.abs(o.x)+o.r>WIDTH-2.54||
+      post&&Math.abs(o.x-post.x)<o.r+4.7&&Math.abs(o.z-post.z)<o.r+3.91)obstacles.splice(j,1);
+  }
+  const pools=[];
+  for(const l of [-1,1]){
+    const shelter=postFor(l,i);
+    const jungle=l===-1;
+    const center=SIDE*l;
+    const stream=randomSource((i+122)*14441^l*371199);
+    for(let k=0;k<3;k++){
+      const x=center+l*((k===0?-1:k===1?1:0)*7+(stream()-.5)*3.5);
+      const z=z0+[-13,-4,13][k]+stream()*1.33;
+      if(z>45)continue;
+      pools.push({x,z,l,r:2.26+stream()*1.31,kind:jungle?k===0?'poison':'mud':'ice'});
+    }
+    for(let k=0;k<(jungle?38:27);k++){
+      const x=center+(stream()-.5)*25.4,z=z0+(stream()-.5)*35;
+      const r=jungle?.47+stream()*.34:.63+stream()*.58;
+      if(Math.abs(x-center)<2.6+r||z>44||
+          shelter&&Math.abs(x-shelter.x)<6.3+r&&Math.abs(z-shelter.z)<5.2+r||
+          obstacles.some(o=>(o.x-x)**2+(o.z-z)**2<(o.r+r+2.1)**2)||
+          pools.some(o=>(o.x-x)**2+(o.z-z)**2<(o.r+r+.26)**2))continue;
+      add(jungle?k%3?'palm':'fern':k%3?'shard':'icewall',x,z,stream()*Math.PI*2,r,jungle?3.8:2.65);
+    }
+    if(shelter){
+      extras.push(['crate',shelter.x+l*2.23,shelter.z+.8,.4],['radio',shelter.x+l*2.45,shelter.z-.74,0]);
+      for(let k=0;k<3-shelter.count;k++)fallen.push([shelter.x-l*(1.34+k*.62),shelter.z+.7-k*.96,stream()*6.27]);
+    }
+  }
   const segments=[];
   for(const p of trenches)for(let j=0;j<p.length-2;j+=2){
     const x=p[j],z=p[j+1],dx=p[j+2]-x,dz=p[j+3]-z,len=Math.hypot(dx,dz);
     segments.push({x,z,dx:dx/len,dz:dz/len,len,yaw:Math.atan2(dx,dz)});
   }
-  const desc={i,z0,zone,start:z0-HALF,end:z0+HALF,obstacles,craters,guards,fallen,lines,extras,segments,post};
+  const desc={i,z0,zone,start:z0-HALF,end:z0+HALF,pools,obstacles,craters,guards,fallen,lines,extras,segments,post};
   if(map.size>15)map.delete(map.keys().next().value);
   map.set(i,desc);return desc;
 }

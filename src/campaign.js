@@ -1,6 +1,8 @@
-import {getBand,indexAt,recordFor,recordOf,postAt,survivors,guardians as chiefs,isChief,medic,bossDepth,region,frontState} from './front.js';
+import {getBand,indexAt,recordFor,recordOf,postAt,survivors,laneAt,laneGate,gateKind,laneName,isChief,medic,bossDepth,region,frontState} from './front.js';
 import {bound,dist2,resolve,clearSpot} from './field.js';
 
+import {connected} from './boundaries.js';
+import {gatePit} from './hives.js';
 import {station,underFire} from './sorties.js';
 import {dispatchArk,arkVolley} from './ark.js';
 import {reinforce,squadPower,squadHit} from './squad.js';
@@ -96,9 +98,10 @@ export function progress(g,dt,create){
   const depth=-p.z,old=f.best,sector=indexAt(p.z);
   f.best=Math.max(old,depth);
   if(depth>old)s.score+=(Math.floor(depth)-Math.floor(old))*12;
-  if(region(p.z)!==f.place){
-    if(f.place&&s.time>1)g.event('sector',{title:region(p.z),n:sector});
-    f.place=region(p.z);
+  const lane=laneAt(p.x),place=lane?laneName(lane):region(p.z);
+  if(place!==f.place){
+    if(f.place&&s.time>1)g.event('sector',{title:place,n:sector});
+    f.place=place;
   }
   if(sector>f.highWater){
     f.highWater=sector;
@@ -107,25 +110,27 @@ export function progress(g,dt,create){
       s.reinforced=true;s.total+=Math.min(8,3+sector);s.spawnCD=Math.min(.32,s.spawnCD);
     }
   }
-  if(p.z>27&&f.medWave!==s.wave&&p.hp<p.maxHp&&dist2(p,medic)<2.12**2){
+  if(!lane&&p.z>27&&f.medWave!==s.wave&&p.hp<p.maxHp&&dist2(p,medic)<2.12**2){
     f.medWave=s.wave;
     const amount=p.maxHp-p.hp;p.hp=p.maxHp;
     g.event('pickup',{kind:'aid'});g.event('number',{x:p.x,z:p.z,amount,heal:true});
     g.notice('Медпункт · Здоровье восстановлено','radio');
   }
-  if(sector>0){
+  if(!lane&&sector>0){
     const post=postAt(sector);
-    if(dist2(p,post)<2.05**2&&!recordOf(s,sector).used)usePost(g,post);
+    if(dist2(p,post)<2.05**2&&connected(s.world,p,post)&&!recordOf(s,sector).used)usePost(g,post);
   }
   if(!station(s))dispatchArk(g);
-  if(depth>=bossDepth(f.gate)&&!s.foes.some(e=>isChief(e.kind))&&s.foes.length<42){
-    // A crossing ends a lull, but never resurrects a wave already cleared.
+  const gate=laneGate(s,lane);
+  if(depth>=bossDepth(gate)&&s.world.block[lane]==null&&!s.foes.some(e=>isChief(e.kind))&&s.foes.length<42){
     if(s.phase==='rest')g.nextWave(s.wave+1);
-    const id=f.gate++,escort=Math.min(6,2+Math.floor(id*.75));
-    s.total+=1+escort;s.spawnCD=Math.min(.72,s.spawnCD);
-    const chief=g.spawn(chiefs[id%chiefs.length]);
-    chief.guardian=id;chief.roar=1.32;
-    s.artillery=Math.max(5,s.artillery);
+    const pit=gatePit(s,lane);
+    s.world.block[lane]=gate;
+    if(lane)s.world.gates[lane]++;else f.gate++;
+    s.total+=1+Math.min(6,2+Math.floor(gate*.75));s.spawnCD=Math.min(.72,s.spawnCD);
+    const chief=g.spawn(gateKind(s,lane,gate),pit,true);
+    chief.guardian=gate;chief.roar=2.3;
+    g.event('hatch',pit);s.artillery=Math.max(5,s.artillery);
   }
   airRaid(g,dt);
 }
@@ -150,23 +155,6 @@ export function checkStrikes(g,dt,enemyDt=dt){
     }
   }
 }
-// Frontline positions are persistent. Escapees return to the front from a
-// flank with a fresh arrival tell so dragging an enemy out of sight cannot
-// leave the wave in limbo.
-export function regroup(g,e){
-  const p=g.s.player;
-  const ahead=p.z>30?-1:Math.abs(p.dz||0)>.4?Math.sign(p.dz):(p.z<e.z?-1:1);
-  let x,z;
-  for(let i=0;i<18;i++){
-    x=bound(p.x+(g.rng()-.5)*21,-29,29);z=Math.min(44,p.z+ahead*(11+g.rng()*4));
-    if(clearSpot(x,z,e.r)&&dist2(p,{x,z})>84)break;
-  }
-  e.x=x;e.z=z;e.wind=e.charge=0;e.vault=null;e.h=e.fly||0;e.route=null;e.checkAt=null;e.steering=0;e.age=0;
-  e.cd=.65;e.roar=Math.max(1.4,e.roar);e.chargeCD=3.1;e.hunter=true;
-  resolve(e,e.fly);
-  g.s.strikes=g.s.strikes.filter(u=>u.source!==e.id&&u.owner!==e.id);
-  g.event('spawn',{x,z,giant:false});
-}
 // If the player runs past a guardian, it can cut across the trench. Target
 // coordinates lock at wind-up, so the landing can be dodged in any direction.
 export function intercept(g,e,dt){
@@ -176,7 +164,8 @@ export function intercept(g,e,dt){
     const d=dist2(p,e);
     if(d<11.4**2||d<16**2&&(p.dx||0)*(p.x-e.x)+(p.dz||0)*(p.z-e.z)<2)return false;
     const goal={x:p.x+bound((p.dx||0)*1.13,-7,7),z:p.z+bound((p.dz||0)*1.13,-7,7),r:e.r,h:0};
-    resolve(goal,!!e.fly);
+    if(!connected(s.world,e,goal,false)||d>24**2)return false;
+    resolve(goal,!!e.fly,s.world);
     const span=e.fly?1.16:e.kind==='queen'?1.28:1.47;
     const r=e.fly?2.47:e.kind==='queen'?2.85:3.57;
     e.a=Math.atan2(goal.x-e.x,goal.z-e.z);
@@ -209,8 +198,7 @@ export function command(g,e,dt){
   if(e.kind==='queen'){
     if(g.s.foes.length<=38&&e.age<24){
       for(let side of [-1,1]){
-        const c=g.spawn('skitter');g.s.total++;
-        c.x=e.x+side*1.8;c.z=e.z+.4;resolve(c);
+        g.spawn('skitter',e,true);g.s.total++;
       }
     }
     for(let i=-3;i<=3;i++)g.projectile(e,a+i*.294,e.damage*.54,5.9,13,'acid',null,.95);

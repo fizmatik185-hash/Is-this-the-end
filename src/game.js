@@ -8,8 +8,13 @@ import {rangeTick} from './range.js';
 import {has,feed,hatch,rupture,recipes} from './reactions.js';
 import {symbiont,absorb,brood,echo,survive} from './symbiote.js';
 
-import {REAR,pressure,isChief,recordFor,frontState} from './front.js';
-import {garrison,restoreStation,progress,command,intercept,checkStrikes,regroup} from './campaign.js';
+import {isNative,wildTick,footing,snared,gasTick,armorScale,shielded,bindRoots} from './wildlife.js';
+import {fortTick,civilianTick,postLoss,siegeWall,crack} from './outposts.js';
+import {contractTick,contractKill} from './contracts.js';
+import {wallHit,cutTick,tally,gateClamp,connected,hardDistance} from './boundaries.js';
+import {prepareWorld,structures,sources,birthPoint,hitStructure,hitReady,waveStep,streamEnemies} from './hives.js';
+import {REAR,laneAt,indexAt,pressure,isChief,recordFor,frontState} from './front.js';
+import {garrison,restoreStation,progress,command,intercept,checkStrikes} from './campaign.js';
 
 import {profile,beginTour,account,rareCard,anomalies} from './career.js';
 import {prepareSquad,tickPartner,tickUnit,downed,squadPower,issue} from './squad.js';
@@ -19,7 +24,7 @@ import {slowed,mutationKill,jumpHole,landBrood,holdTime,mutate} from './mutation
 export const STEP=1/60;
 const L=LIMIT;
 const emptyStats=()=>Object.fromEntries(Object.keys(boosts).map(k=>[k,0]));
-export const freshInput=()=>({x:0,z:0,trigger:false,manual:false,yaw:0,jump:false});
+export const freshInput=()=>({x:0,z:0,trigger:false,manual:false,yaw:0,jump:false,cut:false});
 const base=(x,z,r)=>({x,z,r,h:0,vy:0,a:Math.PI,walk:0,motion:0,flash:0,recoil:0,cd:0,dead:false});
 function spawnAlly(s,kind,x,z){
   const tank=kind==='tank',air=kind==='plane';
@@ -47,22 +52,26 @@ export class Battle {
     beginTour(this.s,this.career,!!saved);
     this.stats=install(this.s);
     if(saved)restoreStation(this.s,spawnAlly);
+    prepareWorld(this.s);
     if(!saved) {
       this.nextWave(1);
       for (let [x,z] of gearPlaces)this.drop('gun',x,z,1,0,true);
       for (let [x,z] of [[5,2.6],[-9,-9],[0,12.7],[-17,12],[22,-7]])this.drop('aid',x,z,32,0,true);
-      for(let i=0;i<4;i++)this.spawn();
     }
     if(!this.s.ops)drawWave(this);
     prepareSquad(this);
   }
+  targets(){return this.s.foes.concat(structures(this.s))}
+  account(){account(this)}
   ally(kind,x,z){return spawnAlly(this.s,kind,x,z)}
   order(key){return issue(this,key)}
   event(t,detail={}){if(this.fx.length<420)this.fx.push({t,...detail})}
   notice(text,k='info'){this.event('notice',{text,k})}
   nextWave(n){
     const s=this.s;
+    s.world.engaged=true;s.world.exhausted=false;
     s.wave=n;s.artillery=n===1?6.4:3.8+s.wave%3;s.phase='fight';s.waveTime=0;s.rest=0;s.firstOfWave=true;s.spawnCD=.45;
+    if(n===1)s.spawnCD=0;
     s.total=Math.round((12+n*4+Math.floor(n**1.3*.7))*(1+.32*pressure(s.player.z)));s.spawned=0;s.reinforced=false;s.rerolls=Math.max(1,s.rerolls);s.waveBoss=n%5===0;
     garrison(s,spawnAlly,true);
     drawWave(this);
@@ -85,13 +94,13 @@ export class Battle {
       if(candidate){candidate.value+=value;candidate.life=40;return}
     }
     let item={id:s.serial++,kind,x,z,r:.12,h:0,value,grade,life:permanent?-1:kind==='gun'?50:36};
-    resolve(item);s.loot.push(item);return item;
+    resolve(item,false,s.world);s.loot.push(item);return item;
   }
   dropNearby(kind,d,val,grade){
     const p=this.s.player;let x,z;
     for(let i=0;i<14;i++){
       let a=this.rng()*TAU;x=p.x+d*Math.sin(a);z=p.z+d*Math.cos(a);
-      if(Math.abs(x)<L-.8&&z<REAR-.65&&clearSpot(x,z,.65))break;
+      if(Math.abs(x)<L-.8&&z<REAR-.65&&laneAt(x)===laneAt(p.x)&&clearSpot(x,z,.65,this.s.world))break;
     }
     this.drop(kind,x,z,val,grade);
   }
@@ -154,7 +163,7 @@ export class Battle {
       if(l.life>=0&&(l.life-=dt)<=0){s.loot.splice(i,1);continue}
       if(aid&&p.hp>=p.maxHp)continue;
       const d=Math.sqrt(dist2(l,p)),reach=l.organ?3.5:bio?2.9+p.stats.pull:aid?1.1:1.08;
-      if(d>reach)continue;
+      if(d>reach||!connected(s.world,p,l))continue;
       if(bio&&d>.6){
         let v=Math.min(1,dt*(6+9/d));l.x+=(p.x-l.x)*v;l.z+=(p.z-l.z)*v;continue;
       }
@@ -171,10 +180,11 @@ export class Battle {
       s.xp-=s.need;s.need=Math.min(15+Math.floor(s.total*(2+s.wave/6)*.95),Math.ceil(s.need*1.38+5));this.open(this.grade(),'Биомасса собрана');
     }
   }
-  spawn(forced=null){
+  spawn(forced=null,source=birthPoint(this.s),emerge=false){
     const s=this.s,p=s.player,n=s.wave,i=s.spawned,rand=this.rng;
+    if(!s.range&&(!source||source.dead&&source.structure))return null;
     let type='beetle',roll=rand();
-    if(forced)type=forced;
+    if(forced&&(!emerge||!source?.structure||!s.waveBoss||i<2))type=forced;
     else if((s.waveBoss??(n%5===0&&i===2))&&i>=2&&!s.foes.some(e=>isChief(e.kind))){type='boss';s.waveBoss=false}
     else if((n>=3||p.z<-87)&&(i===6||roll<.058))type='titan';
     else if((n>=3||p.z<-54)&&roll<.16)type='horror';
@@ -187,17 +197,11 @@ export class Battle {
     const k=foes[type],fly=k.fly||0;
     const front=pressure(p.z),level=n-1+Math.max(0,(-p.z-19)/73),giant=isChief(type),elite=!giant&&(n>=4||front>.63)&&rand()<Math.min(.29,n*.012+Math.max(0,front)*.053);
     let size=elite?1.24:.92+rand()*.16,x,z;
-    if(!forced&&n===1&&i<4&&Math.abs(p.z)<5){
-      [x,z]=[[-2.8,-4.4],[4,2.65],[3.1,-6],[-7.2,-4.8]][i];
-    }else {
-      const pivot=(!giant&&i%7===6)?s.allies.find(a=>a.kind!=='plane'&&a.z<p.z&&dist2(a,p)<164)||p:p;
-      for(let j=0;j<25;j++){
-        const arc=giant?.56:p.z>14?1.13:rand()<.73?1.42:2.93;
-        const a=Math.PI+(rand()*2-1)*arc,d=(giant?9.56:8.74)+rand()*5;
-        x=bound(pivot.x+d*Math.sin(a),-L,L);z=Math.min(REAR,pivot.z+d*Math.cos(a));
-        if(sq(x-p.x,z-p.z)>74 && clearSpot(x,z,k.r*size+.12))break;
-      }
-    }
+    if(s.range){
+      // The training range has its own fixed, repeatable firing lines.
+      const a=Math.PI+(i%6-2.5)*.41,d=8.2+(i%3);
+      x=p.x+d*Math.sin(a);z=p.z+d*Math.cos(a);
+    }else{x=source.x;z=source.z}
     const factor=(1.08+.19*level+.0245*level*level)*(1+front*.19)*(giant?1.22:1);
     const hp=Math.ceil(k.hp*factor*(elite?1.85:1));
     const e={...base(x,z,k.r*size),kind:type,id:s.serial++,elite,size,hp,maxHp:hp,
@@ -206,15 +210,28 @@ export class Battle {
       hunter:!(i===3||i%5===2||i%5===4||i%7===6),fly,h:fly,cd:.4+rand()*.7,walk:rand()*6,wind:0,stun:0,burn:0,ember:0,age:0,
       a:angle(p.x-x,p.z-z),victim:0,charge:0,chargeCD:giant?4:7+rand()*5,roar:0
     };
-    brand(this,e,i,forced);assaultSpawn(this,e,i);resolve(e,!!fly);x=e.x;z=e.z;s.foes.push(e);s.spawned++;
+    if(!s.range){
+      e.source=source.uid??source.source;
+      e.lane=source.lane??laneAt(x);e.home=source.home??source.i??indexAt(z);
+      e.bornWave=s.wave;
+      if(emerge){
+        e.rise=giant?1.25:fly?.72:.53;
+        e.riseSpan=e.rise;e.h=0;e.cd=Math.max(.85,e.cd);
+      }
+    }
+    brand(this,e,i,forced);assaultSpawn(this,e,i);
+    resolve(e,!!fly,s.world);x=e.x;z=e.z;s.foes.push(e);s.spawned++;
     this.event('spawn',{x:e.x,z:e.z,giant});
     if(giant){this.notice(k.name,'danger');this.event('chief',{title:k.name,kind:type,x,z})}
+    if(type==='matron')bindRoots(this,e);
     if(type==='ark'){e.volley=0;if(station(s))launch(this,e,2)}
     return e;
   }
-  damage(e,amount,mine=false,crit=false,chain=true){
+  damage(e,amount,mine=false,crit=false,chain=true,credit=''){
     if(e.dead)return;
+    if(e.structure){if(mine||credit==='squad')hitStructure(this,e,amount,crit);return}
     const s=this.s,p=s.player;
+    amount*=armorScale(e);
     if(e.screen)amount*=.055;
     if(e.armor&&dist2(p,e)>36)amount*=e.marked?.035:.21;
     amount=Math.max(1,Math.round(amount*(mine&&e.exposed>0?1.75:1)*(e.corrosion>0?1.232:1)));
@@ -225,6 +242,7 @@ export class Battle {
       amount=Math.min(amount,Math.max(0,e.hp-threshold));
       if(!amount)return;
     }
+    if(e.kind==='matron'&&!e.enraged&&e.hp>e.maxHp*.5)amount=Math.min(amount,e.hp-Math.floor(e.maxHp*.5));
     if(s.range&&mine){
       const applied=Math.min(amount,e.hp);
       s.range.damage+=applied;s.range.total+=applied;
@@ -246,11 +264,17 @@ export class Battle {
       s.strikes=s.strikes.filter(z=>z.owner!==e.id);
       return;
     }
+    tally(this,e,mine?'hero':credit);
+    contractKill(s,e,mine?'hero':credit);
     onKill(this,e);
     if(boss){
       s.bosses++;
       if(e.kind==='ark'){s.tour.arks++;s.tour.guarantee=true;s.unit.ready=s.time}
-      if(e.guardian!=null)s.front.cleared++;
+      if(e.guardian!=null){
+        const l=e.lane||0;
+        if(l)s.world.victories[l]++;else s.front.cleared++;
+        delete s.world.block[l];s.world.dirty=true;
+      }
       if(!p.dead)p.hp=Math.min(p.maxHp,p.hp+Math.ceil(p.maxHp*.17));
       s.score+=1750;s.rerolls=Math.min(3,s.rerolls+1);
       this.notice(foes[e.kind].name+' повержен'+(e.kind==='queen'?'а':''),'evolve');
@@ -265,12 +289,21 @@ export class Battle {
     }else if(this.rng()<(p.hp<p.maxHp*.4?.085:.03)){
       this.drop('aid',e.x-.28,e.z,20+Math.min(20,s.wave*2));
     }
+    if(mine&&chain&&p.organs.matron){
+      let previous=e;
+      const seen=[e];
+      for(let j=0;j<1+p.organs.matron;j++){
+        const other=this.nearest(previous,6,seen);if(!other)break;
+        this.event('ray',{x:previous.x,z:previous.z,h:1,x2:other.x,z2:other.z,h2:other.h+.7,style:'heal',hit:true});
+        this.damage(other,26+6*s.wave,true,false,false);seen.push(other);previous=other;
+      }
+    }
     if(mine&&chain&&p.stats.splash>0){
       this.blast(e.x,e.z,2.65,e.maxHp*p.stats.splash*.01,true,'spore',false);
     }
   }
   hurt(t,amount,ignoreHeight=false){
-    if(t.dead||t.down)return;
+    if(t.dead||t.down||t.npc&&t.z>34)return;
     const s=this.s,p=s.player;
     if(t.kind==='relay'){
       t.hp=Math.max(0,t.hp-Math.max(1,Math.round(amount)));t.flash=.69;
@@ -294,6 +327,7 @@ export class Battle {
     if(t.role){downed(this,t);return}
     t.dead=true;t.hp=0;
     if(t===p){s.phase='dead';this.event('end');return}
+    if(t.post)postLoss(s,t);
     if(t.key)recordFor(s,t.band)[t.key]=0;
     const soldier=t.kind==='soldier';
     this.event('kill',{x:t.x,z:t.z,h:t.h,kind:t.kind,size:t.r,color:soldier?0xab2b22:0xff9d3a});
@@ -304,9 +338,9 @@ export class Battle {
   blast(x,z,r,damage,mine,style='blast',chain=true){
     this.event('blast',{x,z,r,style});
     const s=this.s,p=s.player;
-    for(const e of this.s.foes){
+    for(const e of mine?this.targets():s.foes){
       const d=Math.sqrt(sq(e.x-x,e.z-z));
-      if(e.dead||d>=r+e.r)continue;
+      if(e.dead||d>=r+e.r||!connected(s.world,{x,z},e))continue;
       if(mine){
         if(style==='mortar'&&has(s,'frost'))chill(this,e);
         if(style==='cannon'){
@@ -317,15 +351,22 @@ export class Battle {
           }
         }
       }
-      this.damage(e,damage*(1-.4*Math.min(1,d/r)),mine,false,chain);
+      this.damage(e,damage*(1-.4*Math.min(1,d/r)),mine,false,chain,mine?'hero':'allied');
     }
   }
-  nearest(b,range,exclude=null,through=false){
+  nearest(b,range,exclude=null,through=false,nests=true){
     let d=range*range,t=null;
     for(let e of this.s.foes){
-      if(e.dead||exclude?.includes(e))continue;
+      if(e.dead||e.rise>.24||shielded(e)||exclude?.includes(e))continue;
       let q=dist2(b,e);
-      if(q<d&&(through||sight(b,e,b.kind==='tank'?1.69:b.kind==='plane'?1:1.24))){d=q;t=e}
+      if(q<d&&(through?connected(this.s.world,b,e,false):sight(b,e,b.kind==='tank'?1.69:b.kind==='plane'?1:1.24,this.s.world))){d=q;t=e}
+    }
+    if(!t&&nests&&(!b.kind||b===this.s.player||b.structure||exclude&&b.source)){
+      for(const e of structures(this.s)){
+        if(!hitReady(e)||exclude?.includes(e))continue;
+        const q=dist2(b,e);
+        if(q<d&&(through?connected(this.s.world,b,e,false):sight(b,e,1.24,this.s.world))){d=q;t=e}
+      }
     }
     return t;
   }
@@ -333,22 +374,28 @@ export class Battle {
     const dx=Math.sin(a),dz=Math.cos(a);
     let toH=fromH,far=range;
     const hits=[];
-    for(const e of this.s.foes){
-      if(e.dead)continue;
+    for(const e of mine?this.targets():this.s.foes){
+      if(e.dead||e.rise>.24)continue;
       const u=e.x-x,v=e.z-z,d=dx*u+dz*v;
       if(d<-.05||d>range+e.r||Math.abs(dz*u-dx*v)>e.r+width)continue;
       hits.push({e,d});
     }
     hits.sort((a,b)=>a.d-b.d);
+    // Dragging directly over a weak point raises the barrel over the brood.
+    const player=this.s.player;
+    if(mine&&player.precise&&Math.abs(delta(a,player.a))<.07){
+      const index=hits.findIndex(v=>v.e.structure&&v.e.id===player.target);
+      if(index>0)hits.splice(0,index);
+    }
     const end=hits[0]?.e;
     let firstDist=end?Math.max(.08,hits[0].d):range;
     let firstH=end?end.h+end.r*1.15:fromH;
-    const cover=coverDistance(x,z,fromH,dx,dz,firstDist,firstH);
+    const cover=coverDistance(x,z,fromH,dx,dz,firstDist,firstH,this.s.world);
     if(cover<firstDist-.06){
       hits.length=0;far=cover;
       this.event('spark',{x:x+dx*far,z:z+dz*far,h:fromH,color:0xffc976});
     }else if(limit>1 && firstDist<range){
-      far=coverDistance(x,z,fromH,dx,dz,range,Math.max(firstH,fromH));
+      far=coverDistance(x,z,fromH,dx,dz,range,Math.max(firstH,fromH),this.s.world);
       for(let i=1;i<hits.length;i++)if(hits[i].d>far){hits.length=i;break}
       far=Math.max(far,firstDist);
     }
@@ -361,7 +408,7 @@ export class Battle {
       if((style==='laser'||style==='beam')&&has(this.s,'flame')){
         e.burn=2.5;e.firePower=Math.max(e.firePower||0,damage*.47);
       }
-      this.damage(e,damage,mine,crit);
+      this.damage(e,damage,mine,crit,true,mine?'hero':'allied');
     }
     this.event('ray',{x,z,h:fromH,x2:x+dx*far,z2:z+dz*far,h2:toH,style,hit:hits.length>0,a});
     return hits[0]?.e;
@@ -369,8 +416,8 @@ export class Battle {
   projectile(source,a,damage,speed,range,kind,target=null,high=1.1,fork=false){
     const u=Math.sin(a),v=Math.cos(a);
     const d=target?Math.sqrt(dist2(source,target)):range;
-    const cap=coverDistance(source.x,source.z,source.h+high,u,v,range,target?target.h+target.r:1);
-    this.s.shots.push({cap,fork,x:source.x,z:source.z,h:source.h+high,dx:u,dz:v,a,kind,
+    const cap=coverDistance(source.x,source.z,source.h+high,u,v,range,target?target.h+target.r:1,this.s.world);
+    this.s.shots.push({cap,fork,precise:!!(source.precise&&target?.structure),x:source.x,z:source.z,h:source.h+high,dx:u,dz:v,a,kind,
       endH:target?target.h+target.r:1,startH:source.h+high,target:target?.id??-1,
       dist:d,travel:0,speed,range,damage,life:range/speed+1});
   }
@@ -402,6 +449,8 @@ export class Battle {
     const s=this.s,p=s.player;
     p.cd=Math.max(-dt,p.cd-dt);p.recoil=Math.max(0,p.recoil-dt);p.flash=Math.max(0,p.flash-dt);
     p.invul=Math.max(0,p.invul-dt);p.jumpCD=Math.max(0,p.jumpCD-dt);
+    const fromX=p.x;
+    i=footing(this,p,i,dt);snared(this,p,dt);
     const motor=p.ride?steer(this,i,dt):1;
     if(p.ride?.boost>s.time)i={...i,x:Math.sin(p.ride.dir),z:Math.cos(p.ride.dir)};
     if(!p.ride&&i.jump&&p.jumpCD<=0&&p.h<=0){
@@ -413,7 +462,7 @@ export class Battle {
       if(p.h<=0){p.h=0;p.vy=0;landJob(this);landBrood(this);this.event('land',{x:p.x,z:p.z})}
     }
     const move=Math.hypot(i.x,i.z),v=5.25*(1+p.stats.rush*.01)*(p.h>0?1.12:1);
-    const courier=!s.range&&s.ops.job?.id==='flag'&&s.ops.job.n===1;
+    const courier=!s.range&&(s.world.activeQuest?.carry||s.ops.job?.id==='flag'&&s.ops.job.n===1);
     const speed=v*dt*motor*(courier?.78:1)/Math.max(1,move);
     p.x+=i.x*speed;p.z+=i.z*speed;
     if(station(s)){
@@ -424,24 +473,34 @@ export class Battle {
         p.x=r.x+(d?(p.x-r.x)/d:1)*1.28;p.z=r.z+(d?(p.z-r.z)/d:0)*1.28;
       }
     }
-    this.avoidTanks(p);resolve(p);
+    this.avoidTanks(p);resolve(p,false,s.world,fromX);gateClamp(s,fromX);
+    cutTick(this,dt,i.cut);
     p.dx=i.x*speed/dt;p.dz=i.z*speed/dt;
     p.motion=Math.min(1,move);
     if(move>.04){p.dir=angle(i.x,i.z);p.walk+=Math.min(1,move)*dt*v*2.73}
     p.trigger=i.trigger;
     let target=null;
+    p.precise=!!(i.trigger&&i.manual);
     if(i.trigger){
       if(i.manual){
         p.a=i.yaw;
         let nearest=this.stats.aimRange**2;
         for(const e of s.foes){
           const d=dist2(p,e);
-          if(!e.dead&&d<nearest&&(this.stats.indirect||sight(p,e,1.24))&&Math.abs(delta(p.a,aimTo(p,e)))<Math.atan2(e.r+.15,Math.sqrt(d))){
+          if(!e.dead&&d<nearest&&(this.stats.indirect?connected(s.world,p,e,false):sight(p,e,1.24,s.world))&&Math.abs(delta(p.a,aimTo(p,e)))<Math.atan2(e.r+.15,Math.sqrt(d))){
             target=e;nearest=d;
           }
         }
+        let cone=.24;
+        for(const h of structures(s)){
+          const d=Math.sqrt(dist2(p,h)),error=Math.abs(delta(p.a,aimTo(p,h)));
+          if(!hitReady(h)||d>this.stats.aimRange||error>Math.min(cone,Math.atan2(h.r+.61,d)+.035))continue;
+          if(this.stats.indirect?!connected(s.world,p,h,false):!sight(p,h,1.24,s.world))continue;
+          target=h;cone=error;
+        }
+        if(target?.structure)p.a=aimTo(p,target);
       }else{
-        target=this.nearest(p,this.stats.aimRange,null,p.form==='mortar');
+        target=this.nearest(p,this.stats.aimRange,null,p.form==='mortar',!this.stats.indirect||p.form==='mortar');
         if(!target&&this.stats.indirect)target=this.nearest(p,this.stats.aimRange,null,true);
         if(target)p.a=aimTo(p,target);
       }
@@ -473,6 +532,7 @@ export class Battle {
       a.cd-=dt;a.flash=Math.max(0,a.flash-dt);a.recoil=Math.max(0,a.recoil-dt);
       a.attack=Math.max(0,a.attack-dt);
       if(a.role){tickPartner(this,a,dt);continue}
+      if(a.post){civilianTick(this,a,dt);continue}
       let target=null;
       const range=plane?12:tank?16:9.2;
       a.scan=(a.scan||0)-dt;
@@ -495,7 +555,7 @@ export class Battle {
         const offset=Math.sin(s.time*.29+a.homeX)*(a.travel??.82);
         a.a=a.baseAngle??1.57;
         a.x=a.homeX+Math.sin(a.a)*offset;a.z=a.homeZ+Math.cos(a.a)*offset;
-        a.motion=.12;
+        a.motion=.12;resolve(a,false,s.world,a.homeX);
         if(target)a.turret+=delta(a.turret,aimTo(a,target))*Math.min(1,dt*2.7);
       }else {
         const patrol=a.travel??1.16;
@@ -503,13 +563,13 @@ export class Battle {
         if(target&&dist2(a,target)<4.9&&sq(a.x-a.homeX,a.z-a.homeZ)<8){tx=a.x+(a.x-target.x)*2;tz=a.z+(a.z-target.z)*2}
         if(sq(tx-a.x,tz-a.z)>.24){
           let dir=guide(a,angle(tx-a.x,tz-a.z),tx,tz),v=dt*(target?1.6:2.6);
-          a.x+=Math.sin(dir)*v;a.z+=Math.cos(dir)*v;this.avoidTanks(a);resolve(a);
+          a.x+=Math.sin(dir)*v;a.z+=Math.cos(dir)*v;this.avoidTanks(a);resolve(a,false,s.world);
           a.walk+=v*3;a.motion=.73;a.dir=dir;
         }
         a.a=target?aimTo(a,target):a.motion>.05?a.dir:(a.baseAngle??Math.PI);
         a.pitch=this.aimPitch(a,target);
       }
-      if(!target||a.cd>0||!sight(a,target,plane?1:tank?1.68:1.23))continue;
+      if(!target||a.cd>0||!sight(a,target,plane?1:tank?1.68:1.23,s.world))continue;
       if(tank&&Math.abs(delta(a.turret,aimTo(a,target)))>.19)continue;
       a.recoil=.14;a.attack=.23;
       let power=1+.062*(s.wave-1);
@@ -571,7 +631,7 @@ export class Battle {
       if(e.kind==='boss'){
         for(let j=0;j<12;j++)this.projectile(e,TAU*j/12+e.a,Math.ceil(e.damage*.52),5,13,'acid',null,.6);
       }
-    }else if(t&&!t.dead&&dist2(e,t)<(e.r+t.r+k.reach+(t.kind==='tank'?1.19:.38))**2){
+    }else if(t&&!t.dead&&connected(this.s.world,e,t)&&dist2(e,t)<(e.r+t.r+k.reach+(t.kind==='tank'?1.19:.38))**2){
       this.hurt(t,e.damage);
     }
   }
@@ -580,9 +640,14 @@ export class Battle {
     for(let n=0;n<s.foes.length;n++){
       let e=s.foes[n];
       if(e.dead)continue;
-      const k=foes[e.kind],boss=isChief(e.kind);
+      const k=foes[e.kind],boss=isChief(e.kind),oldX=e.x;
+      if(boss&&!s.range&&laneAt(s.player.x)!==e.lane){e.motion=0;continue}
       e.age+=dt;e.cd-=dt;
-      if(!e.vault&&dist2(e,s.player)>((boss?27:39)**2))regroup(this,e);
+      if(e.rise>0){
+        e.rise=Math.max(0,e.rise-dt);e.h=(e.fly||0)*(1-e.rise/e.riseSpan);e.motion=.65;
+        e.flash=Math.max(0,e.flash-dt);e.walk+=dt*6;
+        continue;
+      }
       if(boss)e.exposed=Math.max(0,(e.exposed||0)-dt);
       e.roar-=dt;e.chargeCD-=dt;e.motion=0;e.stun-=dt;
       e.flash=Math.max(0,e.flash-dt);e.recoil=Math.max(0,e.recoil-dt);
@@ -595,9 +660,11 @@ export class Battle {
       if(e.chill>0)e.chill-=dt;
       if(e.corrosion>0)e.corrosion-=dt;
       if(e.kind==='ark')arkTick(this,e,dt);
-      if(boss){if(intercept(this,e,dt))continue;command(this,e,dt)}
+      const native=isNative(e.kind);
+      if(native&&wildTick(this,e,dt))continue;
+      if(!native&&boss){if(intercept(this,e,dt))continue;command(this,e,dt)}
       if(e.pull>0)dragTarget(this,e,dt);
-      if(e.still){resolve(e,!!e.fly);continue}
+      if(e.still){resolve(e,!!e.fly,s.world,oldX);continue}
       if(e.wind>0){
         e.wind-=dt;
         if(e.wind<=0)this.swing(e,e.victim===0?s.player:e.victim==='siege'?s.sortie:s.allies.find(a=>a.id===e.victim));
@@ -605,19 +672,23 @@ export class Battle {
       }
       if(e.stun>0&&!boss||e.age<.25)continue;
       let t=this.targetFor(e),d=Math.sqrt(dist2(e,t)),a=aimTo(e,t);
-      let reach=e.r+t.r+k.reach+(t.kind==='tank'?.72:0);
-      if((k.fly||e.kind==='spitter')&&d<reach+1&&!sight(e,t,.83))reach=1.62;
-      if((e.kind==='demon'||boss&&!e.fly)&&e.chargeCD<0&&d>4.8&&d<12){
+      let reach=native?0:e.r+t.r+k.reach+(t.kind==='tank'?.72:0);
+      if(!native&&(k.fly||e.kind==='spitter')&&d<reach+1&&!sight(e,t,.83,s.world))reach=1.62;
+      if(!native&&(e.kind==='demon'||boss&&!e.fly)&&e.chargeCD<0&&d>4.8&&d<12){
         e.charge=.62;e.chargeCD=boss?6:9;e.chargeA=a;
       }
       if(e.charge>0){
         e.charge-=dt;a=e.chargeA;
         if(d<reach)e.charge=0;
       }
-      if(d<=reach&&e.cd<=0){
+      if(!connected(s.world,e,t)){
+        if(siegeWall(this,e,t))continue;
+        reach=0;
+      }
+      if(!native&&d<=reach&&e.cd<=0){
         e.route=null;e.movingSince=0;this.windUp(e,t);
       }else if(d>reach*.9){
-        const turn=e.fly||e.charge>0?a:chase(e,t,a,d);
+        const turn=e.fly&&laneAt(e.x)===laneAt(t.x)||e.charge>0?a:chase(e,t,a,d,s.world);
         e.movingSince=(e.movingSince||0)+dt;
         e.a+=delta(e.a,turn)*Math.min(1,dt*14);
         const stride=e.speed*dt*(e.fury&&e.hp<e.maxHp*.55?2:1)*(e.charge>0?3.3:1)*(e.chill>0?boss?.818:.52:1);
@@ -637,7 +708,7 @@ export class Battle {
         }
       }
       if(!e.fly)this.avoidTanks(e);
-      resolve(e,!!e.fly);
+      resolve(e,!!e.fly,s.world,oldX);
     }
   }
   updateShots(dt){
@@ -651,23 +722,28 @@ export class Battle {
       const deltaT=enemy&&slowed(s)?dt*.19:dt;
       const step=deltaT*b.speed;
       if(hive){
-        const target=s.foes.find(e=>!e.dead&&e.id===b.target)||this.nearest(b,6.5);
+        const target=this.targets().find(e=>!e.dead&&e.id===b.target)||this.nearest(b,6.5);
         if(target){b.a+=delta(b.a,aimTo(b,target))*Math.min(1,dt*11);b.dx=Math.sin(b.a);b.dz=Math.cos(b.a);b.endH=target.h+.5}
       }
-      b.x+=b.dx*step;b.z+=b.dz*step;b.travel+=step;b.life-=deltaT;
+      const travel=Math.min(step,Math.max(0,(b.cap??b.range)-b.travel));
+      const room=hardDistance(s.world,b.x,b.z,b.dx,b.dz,travel+.0001);
+      const blocked=room<travel||b.travel+step>=(b.cap??b.range)&&b.cap<b.range;
+      const moved=Math.min(room,travel);
+      b.x+=b.dx*moved;b.z+=b.dz*moved;b.travel+=moved;b.life-=deltaT;
       const frac=Math.min(1,b.travel/Math.max(.1,b.dist));
       b.h=b.startH+(b.endH-b.startH)*frac+((b.kind==='shell'||b.kind==='acid'||b.kind==='bile')?1.26*Math.sin(Math.PI*frac):0);
-      let kill=b.travel>=Math.min(b.range,b.cap??b.range)||b.life<=0||Math.abs(b.x)>40||b.z>REAR+5||Math.abs(b.z-s.player.z)>54;
+      let kill=blocked||b.travel>=Math.min(b.range,b.cap??b.range)||b.life<=0||Math.abs(b.x)>L+3||b.z>REAR+5||Math.abs(b.z-s.player.z)>54;
       if(enemy){
+        if(blocked)crack(this,wallHit(s.world,b.x-b.dx*.04,b.z-b.dz*.04,b.dx,b.dz,.21)?.wall,b.damage);
         for(const t of underFire(s)){
-          if(t.dead||t.down||t.kind==='plane'&&t.id!==b.target||dist2(t,b)>(t.r+.2)**2)continue;
+          if(t.dead||t.down||t.kind==='plane'&&t.id!==b.target||dist2(t,b)>(t.r+.2)**2||!connected(s.world,t,b))continue;
           if(t===s.player&&t.h>.53||Math.abs(b.h-t.h)>(t.kind==='tank'?2:1.65))continue;
           this.hurt(t,b.damage);kill=true;
           this.event('spark',{x:b.x,z:b.z,h:b.h,color:0xdda8ff});break;
         }
       }else{
         let hit=null;
-        for(const e of s.foes)if(!e.dead&&dist2(b,e)<(e.r+.32)**2){kill=true;hit=e;break}
+        for(const e of this.targets())if(!e.dead&&(!b.precise||e.id===b.target)&&dist2(b,e)<(e.r+.32)**2&&connected(s.world,b,e)){kill=true;hit=e;break}
         if((b.kind==='shell'||b.kind==='bile')&&b.travel>=b.dist)kill=true;
         if(kill){
           if(hit&&b.fork&&has(s,'arc'))hit.stun=Math.max(hit.stun,.148);
@@ -690,10 +766,10 @@ export class Battle {
     }
     for(const z of s.zones){
       z.life-=dt;z.tick-=dt;
-      for(let e of s.foes){
-        if(e.dead||dist2(e,z)>z.r**2)continue;
+      for(let e of this.targets()){
+        if(e.dead||dist2(e,z)>z.r**2||!connected(s.world,e,z))continue;
         if(z.kind==='bile')e.corrosion=1.1;
-        else if(!isChief(e.kind)&&!e.wind){e.x+=(z.x-e.x)*dt*2;e.z+=(z.z-e.z)*dt*2}
+        else if(!e.structure&&!isChief(e.kind)&&!e.wind){e.x+=(z.x-e.x)*dt*2;e.z+=(z.z-e.z)*dt*2}
         if(z.tick<=0)this.damage(e,z.damage*(z.kind==='bile'&&e.burn>0?2:1),true);
       }
       if(z.tick<=0)z.tick=.36;
@@ -703,7 +779,7 @@ export class Battle {
   }
   shelling(dt){
     const s=this.s,n=s.wave;
-    if(s.phase!=='fight'||s.waveTime<1)return;
+    if(s.phase!=='fight'||s.waveTime<1||!sources(s).length)return;
     s.artillery-=dt;
     if(s.artillery<=0&&s.spawned<s.total){
       let radius=Math.min(3.16,1.75+n*.144);
@@ -725,27 +801,7 @@ export class Battle {
       for(let f of s.foes)if(!f.fly&&!f.dead&&dist2(zone,f)<zone.r**2)this.damage(f,40+n*6);
     }
   }
-  updateWave(dt){
-    const s=this.s,n=s.wave;
-    if(s.phase==='rest'){
-      s.rest-=dt;
-      if(s.rest<=0)this.nextWave(n+1);
-      return;
-    }
-    s.spawnCD-=dt;
-    if(s.spawned<s.total&&s.spawnCD<=0&&s.foes.length<Math.min(42,10+n*2+Math.floor(pressure(s.player.z)*10))){
-      const pack=(s.spawned===4||s.spawned%9===0)?2+Math.floor(n/4):0;
-      const count=Math.min(42-s.foes.length,s.total-s.spawned,1+Math.min(5,Math.floor(n*.193))+(this.rng()<.34?1:0)+pack);
-      for(let i=0;i<count;i++)this.spawn();
-      s.spawnCD=Math.max(.411,1.26-.046*n)*(.83+this.rng()*.36)/(1+pressure(s.player.z)*.34);
-    }
-    if(s.spawned>=s.total&&!s.foes.length){
-      if(s.waveBoss){s.waveBoss=false;s.total++;this.spawn('boss');return}
-      s.strikes=s.strikes.filter(z=>z.source===-2);s.phase='rest';s.rest=s.restSpan=5/(1+Math.max(0,pressure(s.player.z))*.56);s.score+=400*n;
-      s.player.hp=Math.min(s.player.maxHp,s.player.hp+Math.ceil(.16*s.player.maxHp));
-      s.tour.cleared=n;account(this);this.event('clear',{n});
-    }
-  }
+  updateWave(dt){waveStep(this,dt)}
   step(dt,i){
     const s=this.s;
     if(s.offering||s.phase==='dead')return;
@@ -753,13 +809,17 @@ export class Battle {
     if(s.comboTime<=0)s.combo=0;
     this.updatePlayer(dt,i);
     if(!s.range){
+      streamEnemies(s);
+      fortTick(this,dt);
       progress(this,dt,spawnAlly);
       this.updateAllies(dt);
       operations(this,dt);
+      contractTick(this,dt);
     }
     const enemyDt=slowed(s)?dt*.19:dt;
     this.updateFoes(enemyDt);
     this.updateShots(dt);
+    gasTick(this,dt);
     if(!s.range)this.shelling(dt);
     checkStrikes(this,dt,enemyDt);
     s.foes=s.foes.filter(e=>!e.dead);s.allies=s.allies.filter(a=>!a.dead);

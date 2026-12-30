@@ -1,4 +1,5 @@
-import {getBand,randomSource,indexAt,WIDTH,REAR,SPAN,HALF,railZ} from './front.js';
+import {confine,hardDistance,passable,nearbyWalls,rectDistance,viaCut} from './boundaries.js';
+import {getBand,randomSource,indexAt,WIDTH,EDGE,REAR,SPAN,HALF,railZ} from './front.js';
 export {randomSource};
 export const TAU = Math.PI * 2;
 export const bound = (v, a, b) => Math.min(b, Math.max(a,v));
@@ -9,7 +10,7 @@ export const angle = (x,z) => Math.atan2(x,z);
 export const aimTo = (a,b) => angle(b.x-a.x,b.z-a.z);
 export const delta = (a,b) => Math.atan2(Math.sin(b-a),Math.cos(b-a));
 export const smooth = (a,b,t) => { t = bound((t-a)/(b-a),0,1); return t*t*(3-2*t); };
-export const LIMIT=WIDTH,SIZE=52,CELLS=SIZE*4;
+export const LIMIT=EDGE,SIZE=100,CELLS=SIZE*4;
 export const rubble=getBand(0).obstacles;
 const around=new Map();
 function surroundings(z){
@@ -45,8 +46,14 @@ function heights(x,z,d,band){
     const q=Math.sqrt(dx*dx+dz*dz)/r;
     h+=r*(.09*(1-smooth(0,.35,Math.abs(q-.91)))-.26*(1-smooth(.15,.88,q)));
   }
+  if(Math.abs(x)>WIDTH){
+    const trail=x-Math.sign(x)*(47.5+Math.sin(z*.153)*1.45);
+    h*=.68;
+    h+=smooth(.75,4.25,Math.abs(trail))*(.36+.32*Math.sin(.37*x+.12*z));
+    for(const q of band.pools)h-=.23*(1-smooth(.5,1,Math.hypot(x-q.x,z-q.z)/q.r));
+  }
   const rail=Math.abs(z-railZ(x));
-  if(band.i===1)h=mix(.09,h,smooth(1.66,3.43,rail));
+  if(band.i===1&&Math.abs(x)<WIDTH)h=mix(.09,h,smooth(1.66,3.43,rail));
   if(band.i===-1)h=mix(h,.058,smooth(39,45,z));
   return h;
 }
@@ -75,10 +82,11 @@ export function elevation(x,z){
   if(xx%1===0&&zz%1===0)return point(layer,i);
   return mix(mix(point(layer,i),point(layer,i+1),xx%1),mix(point(layer,i+stride),point(layer,i+stride+1),xx%1),zz%1);
 }
-export function clearSpot(x,z,r=0.4) {
+export function clearSpot(x,z,r=0.4,w=null) {
+  if(w&&(!passable(w,x,z,r)||Math.abs(x)>EDGE-r||nearbyWalls(w,z).some(o=>rectDistance(x,z,o)<r)))return false;
   return !nearRubble(z).some(o=>sq(x-o.x,z-o.z)<(o.r+r)**2);
 }
-export function resolve(e,flight=false){
+export function resolve(e,flight=false,w=null,oldX=e.x){
   if(!flight)for(let j=0;j<2;j++)for(const o of nearRubble(e.z)) {
     let dx=e.x-o.x,dz=e.z-o.z,rr=e.r+o.r;
     if(Math.abs(dx)>rr||Math.abs(dz)>rr||e.h>o.h) continue;
@@ -88,7 +96,7 @@ export function resolve(e,flight=false){
       e.x=o.x+(d2?dx*q:rr);e.z=o.z+dz*q;
     }
   }
-  e.x=bound(e.x,-LIMIT,LIMIT);e.z=Math.min(e.z,REAR);
+  confine(e,w,flight,oldX);e.z=Math.min(e.z,REAR);
 }
 export function guide(e,a,tx,tz){
   // Hold one tangent while circling cover. Release it once line of travel is clear.
@@ -110,9 +118,9 @@ export function guide(e,a,tx,tz){
 }
 // Distance to the first fragment of solid cover along a shot. Low cover can be fired over.
 
-export function coverDistance(x,z,h,dx,dz,dist,endH=h){
+export function coverDistance(x,z,h,dx,dz,dist,endH=h,w=null){
   const start=elevation(x,z)+h,finish=elevation(x+dx*dist,z+dz*dist)+endH;
-  let best=dist;
+  let best=hardDistance(w,x,z,dx,dz,dist);
   for(const o of surroundings(z).solid){
     const ux=o.x-x,uz=o.z-z,t=ux*dx+uz*dz;
     if(t<.1||t>best+o.r)continue;
@@ -126,35 +134,59 @@ export function coverDistance(x,z,h,dx,dz,dist,endH=h){
   }
   return best;
 }
-export function sight(b,t,h){
+export function sight(b,t,h,w=null){
   const dx=t.x-b.x,dz=t.z-b.z,d=Math.hypot(dx,dz)||.001;
-  return coverDistance(b.x,b.z,b.h+h,dx/d,dz/d,d,t.h+t.r)>=d-.11;
+  return coverDistance(b.x,b.z,(b.h||0)+h,dx/d,dz/d,d,(t.h||0)+(t.r||0),w)>=d-.065;
 }
 // Local steering handles open ground. A short route over a clearance grid resolves pockets
 // between two adjacent obstacles without making every creature search a grid on every frame.
 const pitch=.75,side=81,mid=40;
 const parents=new Int16Array(side*side),queue=new Int16Array(side*side);
-const navigation=new Map();
-function grid(origin){
-  if(navigation.has(origin))return navigation.get(origin);
+const grids=new WeakMap(),defaultWorld={};
+function grid(origin,center,w){
+  const owner=w||defaultWorld;
+  let cache=grids.get(owner);
+  if(!cache||cache.rev!==w?.nav)grids.set(owner,cache={rev:w?.nav,grids:new Map()});
+  const navigation=cache.grids,key=center+':'+origin;
+  if(navigation.has(key))return navigation.get(key);
   const clearance=new Float32Array(side*side).fill(6);
   for(const r of nearRubble(origin)){
-    const cx=mid+r.x/pitch,cz=mid+(r.z-origin)/pitch,reach=(r.r+2.6)/pitch;
+    const cx=mid+(r.x-center)/pitch,cz=mid+(r.z-origin)/pitch,reach=(r.r+2.6)/pitch;
     for(let j=Math.max(0,Math.ceil(cz-reach));j<=Math.min(side-1,cz+reach);j++)
       for(let k=Math.max(0,Math.ceil(cx-reach));k<=Math.min(side-1,cx+reach);k++){
         const q=j*side+k;
         clearance[q]=Math.min(clearance[q],Math.sqrt(sq(k-cx,j-cz))*pitch-r.r);
       }
   }
+  if(w){
+    for(const o of nearbyWalls(w,origin)){
+      const cx=mid+(o.x-center)/pitch,cz=mid+(o.z-origin)/pitch;
+      for(let j=Math.max(0,Math.floor(cz-(o.rz+2)/pitch));j<side&&j<=cz+(o.rz+2)/pitch;j++)
+        for(let k=Math.max(0,Math.floor(cx-(o.rx+2)/pitch));k<side&&k<=cx+(o.rx+2)/pitch;k++){
+          const n=j*side+k;
+          clearance[n]=Math.min(clearance[n],rectDistance(center+(k-mid)*pitch,origin+(j-mid)*pitch,o));
+        }
+    }
+    for(let x=0;x<side;x++){
+      const u=(x-mid)*pitch+center,d=Math.abs(Math.abs(u)-WIDTH);
+      if(d>2.4&&Math.abs(u)<EDGE-2)continue;
+      for(let z=0;z<side;z++){
+        const v=(z-mid)*pitch+origin,k=z*side+x;
+        clearance[k]=Math.min(clearance[k],EDGE-Math.abs(u));
+        if(d<=2.4&&!passable(w,u,v,.5)&&!passable(w,u,v,1.6))clearance[k]=Math.min(clearance[k],d-.13);
+      }
+    }
+  }
   for(let j=side-1;j>=0&&origin+(j-mid)*pitch>REAR;j--)clearance.fill(0,j*side,(j+1)*side);
   if(navigation.size>6)navigation.delete(navigation.keys().next().value);
-  navigation.set(origin,clearance);
+  navigation.set(key,clearance);
   return clearance;
 }
-export function routeAround(e,t){
-  const origin=Math.min(30,Math.round((e.z+t.z)/20)*10),clearance=grid(origin);
-  const cellPos=i=>[(i%side-mid)*pitch,origin+(Math.floor(i/side)-mid)*pitch];
-  const cellId=(x,z)=>bound(Math.round(x/pitch)+mid,0,side-1)+side*bound(Math.round((z-origin)/pitch)+mid,0,side-1);
+export function routeAround(e,t,w=null){
+  const center=bound(Math.round((e.x+t.x)/20)*10,-40,40);
+  const origin=Math.min(30,Math.round((e.z+t.z)/20)*10),clearance=grid(origin,center,w);
+  const cellPos=i=>[center+(i%side-mid)*pitch,origin+(Math.floor(i/side)-mid)*pitch];
+  const cellId=(x,z)=>bound(Math.round((x-center)/pitch)+mid,0,side-1)+side*bound(Math.round((z-origin)/pitch)+mid,0,side-1);
   const target=cellId(t.x,t.z),initial=cellId(e.x,e.z);
   let start=initial;
   // Project onto a *reachable* clear cell. Rounding alone can choose the other
@@ -168,7 +200,7 @@ export function routeAround(e,t){
         const [x,z]=cellPos(c),dx=x-e.x,dz=z-e.z,q=dx*dx+dz*dz;
         if(q>=nearest)continue;
         let clear=true;
-        for(let t=.2;t<1;t+=.2)if(!clearSpot(e.x+dx*t,e.z+dz*t,e.r-.048)){clear=false;break}
+        for(let t=.2;t<1;t+=.2)if(!clearSpot(e.x+dx*t,e.z+dz*t,e.r-.048,w)){clear=false;break}
         if(clear){nearest=q;start=c}
       }
   }
@@ -176,7 +208,7 @@ export function routeAround(e,t){
   queue[0]=start;parents.fill(-1);parents[start]=start;
   while(head<tail){
     let c=queue[head++],x=c%side,z=Math.floor(c/side);
-    const dx=(x-mid)*pitch-t.x,dz=origin+(z-mid)*pitch-t.z,d=dx*dx+dz*dz;
+    const dx=center+(x-mid)*pitch-t.x,dz=origin+(z-mid)*pitch-t.z,d=dx*dx+dz*dz;
     if(d<bestD){bestD=d;best=c}
     if(c===target||bestD<.81)break;
     for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
@@ -196,9 +228,17 @@ export function routeAround(e,t){
   if(start!==initial)result.push(cellPos(start));
   result.reverse();return result.slice(0,14);
 }
-export function chase(e,t,a,d){
+export function chase(e,t,a,d,w=null){
+  if(w){
+    const goal=viaCut(w,e,t);
+    if(goal!==t){a=aimTo(e,goal);t=goal;d=Math.sqrt(dist2(e,t))}
+    if(e.nav!==w.nav){e.nav=w.nav;e.route=null;e.checkAt=0}
+  }
   if(!e.checkAt||e.age>=e.checkAt){
-    if(e.checkAt&&e.movingSince>=.63&&e.lastDistance-d<.29&&d>2.07)e.route=routeAround(e,t);
+    if((e.checkAt&&e.movingSince>=.5&&e.lastDistance-d<.29&&d>1.2)||
+      (w&&d>1&&hardDistance(w,e.x,e.z,Math.sin(a),Math.cos(a),d)<d-.08)){
+      e.route=routeAround(e,t,w);
+    }
     e.checkAt=e.age+1.18;e.movingSince=0;e.lastDistance=d;
   }
   if(e.route?.length){

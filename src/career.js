@@ -60,7 +60,7 @@ export const skills={
   radio:{name:'Радиосвязь',icon:'tower',info:'Приказы готовы на 2 с раньше',max:4},
   gene:{name:'Генетика',icon:'dna',info:'+1 п. п. к шансу редкой мутации',max:4}
 };
-const totalKeys=['kills','clears','posts','bosses','team','orders','rescues','missions','arks','siege','raid','runs'];
+const totalKeys=['copper','iron','kills','clears','posts','bosses','team','orders','rescues','missions','arks','siege','raid','runs'];
 const bestKeys=['forms','best','combo','seconds','longest'];
 const safe=x=>Number.isSafeInteger(x)&&x>=0?x:0;
 export const unlock=(kind,id)=>typeof id==='string'?medals.find(m=>m[kind]===id):undefined;
@@ -95,6 +95,9 @@ export function buy(c,k){
 }
 export function beginTour(s,c,old=false){
   const p=s.player;
+  if(s.tour){
+    s.tour.base.copper??=c.stats.copper||0;s.tour.base.iron??=c.stats.iron||0;
+  }
   if(!s.tour){
     s.tour={base:{...c.stats},ranks:old?profile().ranks:{...c.ranks},partner:c.partner,
       medals:medalsWon(c).map(m=>m.id),news:[],team:0,orders:0,rescues:0,missions:0,arks:0,paid:0,
@@ -110,7 +113,8 @@ export function account(g,quiet=false){
   const s=g.s,t=s.tour,c=g.career;
   if(!t||s.range)return;
   const stats=c.stats,f=s.front;
-  const add={raid:0,siege:0,kills:s.kills,posts:f.rescued,bosses:s.bosses,team:t.team,clears:t.cleared,
+  t.base.copper??=stats.copper||0;t.base.iron??=stats.iron||0;
+  const add={copper:t.copper||0,iron:t.iron||0,raid:0,siege:0,kills:s.kills,posts:f.rescued,bosses:s.bosses,team:t.team,clears:t.cleared,
     orders:t.orders,arks:t.arks,missions:t.missions,rescues:t.rescues,runs:s.phase==='dead'?1:0};
   if(s.sortie?.win)add[s.sortie.id]=1;
   const best={forms:s.forms.length,best:Math.floor(f.best),seconds:Math.floor(s.time),longest:t.cleared,combo:s.peak};

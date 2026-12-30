@@ -26,7 +26,7 @@ export function beginSortie(g,id){
     for(const a of s.allies)if(a.kind==='plane')a.z+=25;
     for(const [x,z] of [[-2,27.2],[4,29],[2.7,22.1],[-4,32]])g.drop('gun',x,z,1,1,true);
     s.total=20;s.spawnCD=.25;
-    for(let i=0;i<5;i++)g.spawn();
+    s.world.engaged=true;
   }
   return true;
 }
@@ -69,14 +69,7 @@ export function assaultSpawn(g,e,i){
   if(!r)return;
   e.raider=i%3!==1||isChief(e.kind);
   e.hunter=!e.raider;
-  if(e.raider&&!isChief(e.kind)){
-    for(let j=0;j<18;j++){
-      const radius=10.62+g.rng()*4.2;
-      const dir=(g.rng()-.5)*(s.wave>=4?5.6:3.3);
-      e.x=r.x+Math.sin(dir)*radius;e.z=r.z-Math.cos(dir)*radius;
-      if((e.fly||clearSpot(e.x,e.z,e.r+.1))&&dist2(s.player,e)>41)break;
-    }
-  }
+
 }
 export function objectiveFor(s){
   if(station(s))return s.sortie;

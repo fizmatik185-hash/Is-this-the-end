@@ -79,6 +79,12 @@ test('swarm, all bosses and dummies respawn and cannot kill the tester or drop t
           breakShield(g,e);g.damage(e,1e6,true);
           if(!e.dead)arkTick(g,e,STEP);
         }
+      }else if(e.kind==='matron'){
+        for(const node of e.roots)g.damage(node,1e6,true);
+        g.damage(e,1e6,true);assert.ok(!e.dead);
+        simulate(g,1);assert.ok(e.enraged);
+        for(const node of e.roots)g.damage(node,1e6,true);
+        g.damage(e,1e6,true);
       }else g.damage(e,1e6,true);
       assert.ok(e.dead);
     }

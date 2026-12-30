@@ -1,3 +1,4 @@
+import {connected} from './boundaries.js';
 import {anomalies} from './career.js';
 import {angle,aimTo,bound,dist2,sq,TAU} from './field.js';
 import {isChief} from './front.js';
@@ -123,7 +124,7 @@ export function mutate(g){
     for(let i=0;i<3;i++){
       const pos=blade(p,t,i);
       for(const e of s.foes){
-        if(e.dead||dist2(pos,e)>(.78+e.r)**2)continue;
+        if(e.dead||dist2(pos,e)>(.78+e.r)**2||!connected(s.world,p,e))continue;
         g.damage(e,25*mul,true);
         g.event('spark',{...pos,color:0xffcc6e});
       }
@@ -132,12 +133,13 @@ export function mutate(g){
   if(mutated(s,'echo')&&p.trigger&&!(a.echo>t)){
     const from=twin(p,t),target=g.nearest(from,16);
     a.twinAim=target?aimTo(from,target):p.a;
-    g.ray(a.twinAim,from.x,from.z,16,.22,4,28*mul,true,'laser',from.h);
+    if(connected(s.world,p,from))g.ray(a.twinAim,from.x,from.z,16,.22,4,28*mul,true,'laser',from.h);
     a.echo=t+.287;
   }
   if(mutated(s,'storm')&&!(a.storm>t)){
     a.storm=t+.274;
     for(const [u,v] of cables(s)){
+      if(!connected(s.world,u,v))continue;
       const x=v.x-u.x,z=v.z-u.z,d=sq(x,z)||1;
       for(const e of s.foes){
         if(e.dead)continue;
@@ -153,7 +155,7 @@ export function mutate(g){
     const m=a.mouths[j];
     if(t>=m.until){
       a.mouths.splice(j,1);g.blast(m.x,m.z,4.48,260*mul,true,'rift');
-    }else for(const e of s.foes)if(!e.dead&&!isChief(e.kind)&&!e.wind&&dist2(m,e)<5**2){
+    }else for(const e of s.foes)if(!e.dead&&!isChief(e.kind)&&!e.wind&&dist2(m,e)<5**2&&connected(s.world,e,m)){
       e.x+=(m.x-e.x)*.053;e.z+=(m.z-e.z)*.053;
     }
   }
@@ -161,7 +163,7 @@ export function mutate(g){
     a.beam=t+.101;
     for(const e of s.foes){
       const d=dist2(e,p);
-      if(e.dead||d>111)continue;
+      if(e.dead||d>111||!connected(s.world,p,e))continue;
       if(Math.abs(Math.sin((angle(e.x-p.x,e.z-p.z)-t*2.91)*1.5))*Math.sqrt(d)<e.r+1.75)
         g.damage(e,57*mul,true);
     }

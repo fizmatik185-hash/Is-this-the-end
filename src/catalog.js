@@ -20,6 +20,15 @@ export const weapons={
 };
 export const order=Object.keys(weapons);
 export const foes={
+  stalker:{name:'Листорез',hp:67,speed:3.45,damage:12,r:.5,reach:4.5,cd:2.2,color:0xb3de44},
+  spore:{name:'Споровик',hp:105,speed:2.12,damage:10,r:.59,reach:8.5,cd:3.1,color:0xdf7d53},
+  vine:{name:'Удавка',hp:122,speed:1.8,damage:8,r:.67,reach:7,cd:3.8,color:0xb4ff73},
+  burrow:{name:'Подлёдник',hp:105,speed:3.67,damage:14,r:.57,reach:4.2,cd:2.64,color:0x68ecff},
+  kite:{name:'Игольник',hp:88,speed:3.25,damage:10,r:.55,reach:8.4,cd:2.5,fly:2.42,color:0x7dc9ff},
+  ram:{name:'Бронелоб',hp:215,speed:2.08,damage:18,r:.8,reach:6.8,cd:3.5,color:0xa594eb},
+  bastion:{name:'Осадник',hp:980,speed:2.23,damage:22,r:1.39,reach:9,cd:3.65,color:0xff6734},
+  matron:{name:'Матка корней',hp:1090,speed:1.87,damage:19,r:1.29,reach:11,cd:3.53,color:0xc1f441},
+  breaker:{name:'Ледокол',hp:1300,speed:2.36,damage:23,r:1.5,reach:12,cd:4.21,color:0x67efff},
   beetle:{name:'Жнец',hp:42,speed:2.9,damage:9,r:.45,reach:.37,cd:1.18,color:0xcc3921},
   skitter:{name:'Бегун',hp:30,speed:4.75,damage:7,r:.34,reach:.29,cd:.95,color:0xf4932a},
   wing:{name:'Ночная тень',hp:49,speed:3.65,damage:8,r:.45,reach:6.3,cd:2.8,fly:2.3,color:0xe750a7},

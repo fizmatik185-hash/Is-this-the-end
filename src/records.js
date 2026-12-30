@@ -1,6 +1,7 @@
 import {weapons,foes,boosts,order} from './catalog.js';
 
 import {anomalies,partners,skins,skills,profile,medals} from './career.js';
+import {chiefs} from './front.js';
 import {jobs,perils} from './operations.js';
 
 const number=Number.isFinite;
@@ -15,7 +16,7 @@ const awarded=xs=>Array.isArray(xs)&&xs.every(k=>medals.some(m=>m.id===k));
 function validEquipment(s){
   const t=s.tour,u=s.unit,d=s.ops,p=s.player,a=t.ability;
   if(!known(skins,p.skin)||!known(partners,t.partner)||!group(a)||
-    !Object.keys(profile().stats).every(k=>validCount(t.base?.[k]))||
+    !Object.keys(profile().stats).every(k=>validCount(t.base?.[k])||['copper','iron'].includes(k)&&t.base?.[k]===undefined)||
     !Object.keys(skills).every(k=>validCount(t.ranks?.[k])&&t.ranks[k]<=skills[k].max)||
     !['team','orders','missions','rescues','arks','paid','cleared','pity'].every(k=>validCount(t[k]))||
     !list(t.genes,anomalies)||!awarded(t.news)||!awarded(t.medals))return false;
@@ -48,10 +49,10 @@ export function savedRun(s){
   if(!Object.keys(boosts).every(k=>k==='fusion'||number(p.stats?.[k])&&number(p.levels?.[k])))return null;
   if(!['foes','allies','shots','loot','corpses','zones','strikes'].every(k=>
     Array.isArray(s[k])&&s[k].every(coordinate)))return null;
-  if(!s.foes.every(e=>known(foes,e.kind))||!s.allies.every(e=>['soldier','plane','tank'].includes(e.kind)))return null;
+  if(!s.foes.every(e=>known(foes,e.kind))||!s.allies.every(e=>['soldier','plane','tank','turret'].includes(e.kind)))return null;
   if(s.front?.rev===2&&(!number(s.front.best)||!group(s.front.records)||
     !['gate','posts','rescued','cleared'].every(k=>validCount(s.front[k]))))return null;
-  if(!s.loot.every(l=>!l.organ||['boss','queen','herald','ark'].includes(l.organ))||s.organ&&!['boss','queen','herald','ark'].includes(s.organ))return null;
+  if(!s.loot.every(l=>!l.organ||chiefs.includes(l.organ))||s.organ&&!chiefs.includes(s.organ))return null;
   if(s.foes.some(e=>e.screen&&(!coordinate(e.screen)||!number(e.screen.left)||!number(e.screen.charge))))return null;
   if(s.offering&&(!Array.isArray(s.offering)||s.offering.length!==3||
       !s.offering.every(c=>c&&known(c.rare?anomalies:c.form?weapons:boosts,c.key)&&(c.form||c.rare||number(c.bonus)))))return null;
@@ -59,6 +60,22 @@ export function savedRun(s){
   if(s.sortie?.id==='siege'&&!(number(s.sortie.hp)&&number(s.sortie.maxHp)&&number(s.sortie.repair)))return null;
   if(s.sortie?.id==='raid'&&!(number(s.sortie.until)&&number(s.sortie.count)))return null;
   if(s.tour&&(!validEquipment(s)||!['kills','bosses','peak'].every(k=>validCount(s[k]))))return null;
+  if(s.world&&!validWorld(s.world))return null;
   if(typeof s.source!=='string'||/[<>&]/.test(s.source))return null;
   return s;
+}
+
+function validWorld(w){
+  if(w.version!==1||!validCount(w.seed)||!validCount(w.destroyed)||!validCount(w.paid)||
+    !['sites','sleep','posts','cuts','contracts','block','gates','victories'].every(k=>group(w[k])))return false;
+  for(const k of [-1,1])if(!validCount(w.gates[k])||!validCount(w.victories[k]))return false;
+  if(!Object.values(w.sites).every(list=>positions(list)&&list.every(h=>number(h.hp)&&h.maxHp>0&&
+    typeof h.uid==='string'&&['soft','link','sky','shell'].includes(h.variant)&&positions(h.nodes)&&h.nodes.every(n=>number(n.hp)))))return false;
+  if(!Object.values(w.sleep).every(a=>positions(a)&&a.every(e=>known(foes,e.kind))))return false;
+  if(!Object.values(w.posts).every(u=>coordinate(u)&&positions(u.walls)&&u.walls.every(b=>number(b.hp)&&b.rx>0&&b.rz>0)))return false;
+  if(!Object.values(w.cuts).every(h=>coordinate(h)&&Math.abs(h.l)===1))return false;
+  const q=w.activeQuest;
+  if(q&&(!coordinate(q)||!['rescue','nests','fangs','guard'].includes(q.kind)||!number(q.need)||!number(q.n)||
+    q.kind==='nests'&&!positions(q.marks)||q.kind==='rescue'&&!known(partners,q.role)))return false;
+  return true;
 }

@@ -1,7 +1,8 @@
 import {breakShield} from './ark.js';
 import {partners} from './career.js';
 import {angle,aimTo,bound,chase,dist2,resolve,sight,TAU} from './field.js';
-import {medic,isChief} from './front.js';
+import {connected} from './boundaries.js';
+import {medic,isChief,laneAt} from './front.js';
 
 export const roles=Object.keys(partners);
 export const active=a=>!!a.role&&!a.dead&&!a.down;
@@ -67,7 +68,8 @@ function postOffset(s,a){
   const p=s.unit.anchor||s.player;
   const dx=a.role==='medic'?-1.63:a.role==='gunner'?1.94:-.22;
   const d=s.unit.anchor?.75:1;
-  return {x:p.x+dx*d,z:p.z+(a.role==='medic'?1.04:a.role==='gunner'?-.54:2.4)*d};
+  const x=p.x+dx*d;
+  return {x:laneAt(x)===laneAt(p.x)?x:p.x,z:p.z+(a.role==='medic'?1.04:a.role==='gunner'?-.54:2.4)*d};
 }
 export function reinforce(g,preferred=null,quiet=false){
   const s=g.s;
@@ -82,7 +84,7 @@ export function reinforce(g,preferred=null,quiet=false){
   const a=g.ally('soldier',x,z);
   const maxHp=Math.round((role==='gunner'?134:108)*(1+.15*s.tour.ranks.veteran));
   Object.assign(a,{role,hp:maxHp,maxHp,age:0,down:0,burst:0,help:s.time+5,shield:s.time+2,kills:0,dir:Math.PI});
-  resolve(a);
+  resolve(a,false,s.world,s.player.x);
   if(!quiet){
     message(g,role,'Я в строю. Приказ получен.');
     g.event('pulse',{x:a.x,z:a.z,r:1.9,color:0x78f1fe});
@@ -109,8 +111,8 @@ export function revive(g,a){
 }
 export function squadHit(g,e,d,role){
   if(e.dead)return;
-  g.damage(e,d,false);
-  if(!e.dead)return;
+  g.damage(e,d,false,false,true,'squad');
+  if(!e.dead||e.structure)return;
   const s=g.s,a=available(s,role);
   if(a)a.kills++;
   s.tour.team++;
@@ -133,13 +135,13 @@ export function tickUnit(g,dt){
     if(!s.foes.some(e=>!e.dead&&!e.fly&&dist2(m,e)<(1.64+e.r)**2))continue;
     u.mines.splice(j,1);
     g.event('blast',{x:m.x,z:m.z,r:3.5,style:'air'});
-    for(const e of s.foes)if(!e.dead&&dist2(m,e)<(3.5+e.r)**2)squadHit(g,e,96*squadPower(s)*(1+.1*s.tour.ranks.veteran),'sapper');
+    for(const e of s.foes)if(!e.dead&&dist2(m,e)<(3.5+e.r)**2&&connected(s.world,m,e))squadHit(g,e,96*squadPower(s)*(1+.1*s.tour.ranks.veteran),'sapper');
   }
 }
 export function tickPartner(g,a,dt){
   const s=g.s,p=s.player,t=s.time,u=s.unit,role=a.role;
   if(a.down){
-    if(dist2(p,a)<1.74**2&&!p.dead){revive(g,a);return}
+    if(dist2(p,a)<1.74**2&&!p.dead&&connected(s.world,p,a)){revive(g,a);return}
     a.down=Math.max(0,a.down-dt);
     if(!a.down){
       a.dead=true;message(g,role,'Связь потеряна. Нужна замена.');
@@ -150,20 +152,15 @@ export function tickPartner(g,a,dt){
   const gun=role==='gunner',barrage=gun&&u.barrage>t,med=role==='medic';
   const dest=postOffset(s,a),distance=Math.sqrt(dist2(dest,a));
   a.age+=dt;a.motion=0;
-  if(distance>17){
-    // Rejoin after the player sprints away over impassable cover.
-    a.x=dest.x;a.z=dest.z;a.checkAt=0;a.route=null;
-    resolve(a);g.avoidTanks(a);
-  }else if(distance>.59){
-    const turn=chase(a,dest,aimTo(a,dest),distance);
+  if(distance>.59){    const turn=chase(a,dest,aimTo(a,dest),distance,s.world);
     const stride=dt*Math.min(4.2+distance*1.39+p.stats.rush*.059,13);
     a.dir=turn;a.walk+=stride*2.56;a.motion=.9;a.movingSince=(a.movingSince||0)+dt;
-    a.x+=stride*Math.sin(turn);a.z+=stride*Math.cos(turn);g.avoidTanks(a);resolve(a);
+    a.x+=stride*Math.sin(turn);a.z+=stride*Math.cos(turn);g.avoidTanks(a);resolve(a,false,s.world);
   }else {a.movingSince=0;a.route=null}
   if(med&&a.help<=t){
     let victim=dist2(p,a)<7**2&&p.hp<p.maxHp-3?p:null;
     if(!victim)victim=s.allies.find(b=>active(b)&&b.hp<b.maxHp*.7&&dist2(a,b)<49);
-    if(victim){
+    if(victim&&connected(s.world,a,victim)){
       heal(g,a,victim,victim.maxHp*.106);
       a.help=t+8;
       if(victim===p&&t>(a.spoke||0)){message(g,role,'Держись рядом, я тебя подлатаю.');a.spoke=t+35}
@@ -173,7 +170,7 @@ export function tickPartner(g,a,dt){
     u.mines.push({x:a.x,z:a.z,until:t+29});if(u.mines.length>5)u.mines.shift();
   }
   const range=gun?14:10.5;
-  const target=s.foes.find(e=>!e.dead&&e.id===p.target&&dist2(e,a)<range**2&&sight(a,e,1.2));
+  const target=s.foes.find(e=>!e.dead&&e.id===p.target&&dist2(e,a)<range**2&&sight(a,e,1.2,s.world));
   let enemy=target||s.foes.find(e=>e.id===a.target&&!e.dead&&dist2(e,a)<range**2);
   if(!target&&(a.scan||0)<=t){
     enemy=g.nearest(a,range);
@@ -181,7 +178,7 @@ export function tickPartner(g,a,dt){
   }
   a.a=enemy?aimTo(a,enemy):a.motion?a.dir:p.a;
   a.pitch=g.aimPitch(a,enemy);
-  if(!enemy||a.cd>0||!sight(a,enemy,1.2))return;
+  if(!enemy||a.cd>0||!sight(a,enemy,1.2,s.world))return;
   a.recoil=.125;
   const power=squadPower(s)*(1+.1*s.tour.ranks.veteran)*(u.anchor?1.36:1);
   const hit=(e,scale=1)=>{

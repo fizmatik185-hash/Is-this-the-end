@@ -131,6 +131,7 @@ test('orders use one radio, field medicine revives, and SOS can recall an empty 
   assert.ok(g.order('medic'));assert.ok(g.s.player.hp>=61);assert.equal(u.down,0);
   assert.equal(g.s.tour.rescues,1);assert.equal(radioTime(g.s),24);
   assert.ok(!g.order('sapper'));g=resume(g);assert.equal(radioTime(g.s),24);
+  g.spawn('beetle');
   g.s.time=25;assert.ok(g.order('gunner'));assert.equal(g.s.unit.barrage,34);
   assert.ok(g.s.foes.every(e=>e.stun>0));
   g.s.time=50;assert.ok(g.order('sapper'));
@@ -153,7 +154,7 @@ test('the player can save a wounded partner by contact, or lose one after 18 sec
 test('sun, ghosts, a delayed jaw, time release and a jump brood affect the actual fight',()=>{
   const g=new Battle(null,2),s=g.s,p=s.player,a=s.tour.ability;
   s.tour.genes=['ghosts','sun','maw','time','spring','orbit','mirror'];
-  const e=s.foes[0];s.kills=60;mutationKill(g,e);
+  const e=g.spawn('beetle');s.kills=60;mutationKill(g,e);
   assert.ok(a.sun>0&&a.ghosts.length&&a.mouths.length);
   jumpHole(g,p);assert.equal(s.zones.length,1);landBrood(g);assert.equal(s.shots.length,8);
   p.focus=2;holdTime(g,p);assert.equal(slowed(s),false);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Battle,STEP,freshInput} from '../src/game.js';
 import {REAR,WIDTH,bossDepth,chiefs,getBand,indexAt,isChief,postAt,recordOf,survivors,objective,stationKey,medic,region,unlockWave} from '../src/front.js';
 import {clearSpot,dist2,elevation,resolve,randomSource} from '../src/field.js';
+import {streamEnemies} from '../src/hives.js';
 import {command,checkStrikes} from '../src/campaign.js';
 import {heatAt,groundTile} from '../src/surface.js';
 
@@ -122,7 +123,7 @@ test('at each new depth a single guardian appears and retreating cannot duplicat
     move(g,0,-d+.12);assert.ok(!s.foes.some(e=>isChief(e.kind)));
     move(g,0,-d-.15);
     let e=s.foes.find(e=>isChief(e.kind));assert.ok(e);
-    assert.equal(e.kind,chiefs[k%3]);assert.equal(f.gate,k+1);
+    assert.equal(e.kind,['bastion','queen','herald','boss'][k%4]);assert.equal(f.gate,k+1);
     move(g,0,-d+7);move(g,0,-d-3);
     assert.equal(s.foes.filter(e=>isChief(e.kind)).length,1);
     assert.equal(f.gate,k+1);assert.equal(f.best,d+3);
@@ -136,7 +137,7 @@ test('crossing a guarded boundary ends the rest and starts a fresh wave',()=>{
   assert.equal(s.phase,'rest');
   move(g,0,-57);
   assert.equal(s.wave,2);assert.equal(s.phase,'fight');assert.ok(s.total>20);
-  assert.equal(s.foes.filter(e=>e.kind==='queen').length,1);
+  assert.equal(s.foes.filter(e=>e.kind==='bastion').length,1);
 });
 test('the queen summons escorts and exposes a weak spot after the acid fan',()=>{
   const g=field(),s=g.s,e=g.spawn('queen');e.age=3;
@@ -178,7 +179,7 @@ test('an echo only clears hostile projectiles within range; a spare heart is spe
 test('forward deployment applies real pressure and earlier evolution access',()=>{
   const runs=[37,0,-118].map(z=>{
     const g=field(),s=g.s;s.player.z=z;s.front.best=Math.max(0,-z);g.nextWave(2);
-    const enemy=g.spawn('beetle');
+    const enemy=g.spawn('beetle',{x:0,z:z-3,lane:0,uid:'pressure-test'});
     return [s.total,enemy.maxHp,enemy.speed,unlockWave(s)];
   });
   for(let j of [0,1,2])assert.ok(runs[2][j]>runs[1][j]&&runs[1][j]>runs[0][j]);
@@ -194,16 +195,20 @@ test('a legacy run resumes on the new battlefield while keeping level, gun and s
   assert.equal(s.player.form,'flame');assert.equal(s.player.organs.queen,0);
   assert.ok(s.allies.find(a=>a.key));advance(g,33,{trigger:true});assert.ok(s.player.shots>0);
 });
-test('regrouping brings distant units back instead of trapping a wave at the old end',()=>{
+test('distant survivors sleep at their exact position and wake once, even on browser reload',()=>{
   const g=field(),p=g.s.player,rand=randomSource(12546);
   for(let j=0;j<20;j++){
-    const a=g.spawn('beetle');a.x=25*rand();a.z=31;
+    const e=g.spawn('beetle');e.x=25*rand();e.z=31;e.hp-=j;
   }
-  p.z=-398;g.updateFoes(STEP);
-  for(const e of g.s.foes){assert.ok(dist2(p,e)<25**2);assert.ok(dist2(p,e)>6**2)}
+  const identify=e=>[e.id,e.x,e.z,e.hp,e.source];
+  const snapshot=g.s.foes.map(identify);
+  p.z=-398;streamEnemies(g.s);assert.equal(g.s.foes.length,0);
+  const other=restore(g);other.s.player.z=31;streamEnemies(other.s);
+  assert.deepEqual(other.s.foes.map(identify),snapshot);
+  streamEnemies(other.s);assert.equal(other.s.foes.length,20);
 });
 test('a guardian intercepts a fleeing soldier, telegraphs a fixed landing and can be dodged',()=>{
-  for(const kind of chiefs){
+  for(const kind of chiefs.slice(0,4)){
     const g=field(),s=g.s,p=s.player;s.allies=[];
     const e=g.spawn(kind);
     Object.assign(e,{z:16.8,x:0,age:4,hp:1e5,maxHp:1e5});

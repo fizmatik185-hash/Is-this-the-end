@@ -1,13 +1,16 @@
 import {dist2,aimTo} from './field.js';
 
 export const organs={
+  bastion:{name:'Бронебойная очередь',icon:'gun',color:0xff9745,info:n=>'Каждый четвёртый залп прошивает строй. Урон '+(35+20*n)+'.'},
+  matron:{name:'Цепные споры',icon:'bio',color:0xc9ff61,info:n=>'От убитого врага споры переходят ещё на '+(1+n)+' цели.'},
+  breaker:{name:'Осколок льда',icon:'snow',color:0x8af6ff,info:n=>'Замораживающий выстрел каждые '+(2.2-.31*n).toFixed(1).replace('.',',')+' с.'},
   ark:{name:'Шифратор',icon:'tower',color:0x7de9fc,info:n=>'Перезарядка приказов быстрее на '+n+' с.'},
   queen:{name:'Выводок',icon:'bio',color:0xffbe31,info:n=>'Раз в 6 с выпускает '+(n+1)+' самонаводящихся личинки.'},
   herald:{name:'Отзвук',icon:'burst',color:0x50ecff,info:n=>'Прыжок гасит вражеские снаряды в радиусе '+(n+3)+' м.'},
   boss:{name:'Второе дыхание',icon:'heart',color:0xff4734,info:()=>'Один раз спасает от гибели и возвращает 60% здоровья.'}
 };
 export function symbiont(){
-  return {ark:0,queen:0,herald:0,boss:0,hatch:0};
+  return {bastion:0,matron:0,breaker:0,ark:0,queen:0,herald:0,boss:0,hatch:0};
 }
 export function absorb(g,l){
   const s=g.s,p=s.player,k=l.organ,t=p.organs;

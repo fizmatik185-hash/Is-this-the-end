@@ -119,7 +119,7 @@ test('saves replay the same wave and attack state at fixed time steps',()=>{
 test('simultaneous movement is normalized, clamped to the field and does not depend on fire',()=>{
   const g=blank(),p=g.s.player;advance(g,1,{trigger:true,x:1,z:1});
   assert.ok(Math.abs(Math.hypot(p.x,p.z)-5.25*STEP)<1e-6);
-  p.x=LIMIT-.001;p.z=0;advance(g,1,{x:1});assert.equal(p.x,LIMIT);
+  p.x=LIMIT-.001;p.z=0;advance(g,1,{x:1});assert.equal(p.x,LIMIT-p.r);
   for(let x=-LIMIT;x<=LIMIT;x+=.74)assert.ok(Number.isFinite(elevation(x,x)));
 });
 test('contained particle event queue, corpses and hostile units under long sessions',()=>{
@@ -140,7 +140,10 @@ test('groups of beetles get out of narrow pockets between sandbags and bunkers',
     do{p.x=(rng()-.5)*41;p.z=(rng()-.5)*41}while(!clearSpot(p.x,p.z,.6));
     p.invul=180;
     for(let i=0;i<19;i++){
-      const a=g.spawn();
+      // Deliberate test fixtures on clear ground, independent of brood placement.
+      let x,z;
+      do{x=p.x+(rng()-.5)*17;z=p.z+(rng()-.5)*17}while(!clearSpot(x,z,.55));
+      const a=g.spawn('beetle',{x,z,lane:0,uid:'path-test'});
       Object.assign(a,{speed:3.6,kind:'beetle',h:0,fly:0,r:.45,cd:0});
     }
     for(let i=0;i<600;i++){g.updateFoes(.033);g.fx.length=0}

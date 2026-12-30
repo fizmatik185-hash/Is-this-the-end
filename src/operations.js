@@ -1,7 +1,8 @@
 import {dist2,sq,bound,clearSpot,resolve,LIMIT,TAU} from './field.js';
-import {isChief,REAR} from './front.js';
+import {isChief,REAR,laneAt} from './front.js';
 import {reinforce,active,squadPower} from './squad.js';
 import {mount} from './armor.js';
+import {birthPoint,sources} from './hives.js';
 import {account} from './career.js';
 
 // Two independent decks. A shuffle cannot repeat the preceding operation.
@@ -20,7 +21,7 @@ export const jobs={
   arena:{name:'Котёл',icon:'burst',brief:'Уничтожь 8 врагов, пока находишься в круге. Убийства напарников тоже в счёт.',short:'Бей из круга'}
 };
 export const perils={
-  rush:{name:'Прорыв',info:'Бегуны атакуют с тыла. Прикрой спину.'},
+  rush:{name:'Прорыв',info:'Из устьев рвутся бегуны. Не подпускай их.'},
   sky:{name:'Налёт',info:'В небе тени и ловчие. Уходи от залпов.'},
   carapace:{name:'Броня',info:'Враги со щитом получают полный урон с 6 м.'},
   hatch:{name:'Выводок',info:'Из тяжёлых врагов выходят бегуны.'},
@@ -66,9 +67,7 @@ export function brand(g,e,i,forced){
   const s=g.s,mods=s.ops?.threats;
   if(!mods?.length||forced||isChief(e.kind)||s.range)return;
   if(mods.includes('rush')&&i%3===1){
-    e.z=Math.min(REAR,s.player.z+9.2);
-    e.x=bound(s.player.x+Math.sign(-s.player.x||1)*(i%2?5:-5),-LIMIT,LIMIT);
-    if(dist2(s.player,e)<56)e.z=s.player.z-9;
+    e.speed*=1.22;
     e.hunter=true;
   }
   if(mods.includes('swarm'))e.maxHp=e.hp=Math.ceil(e.hp*.76);
@@ -92,20 +91,23 @@ export function onKill(g,e){
   }
   if(e.nest&&d.larvae<Math.min(23,4+s.wave)&&s.foes.length<41&&s.phase==='fight'){
     // Hatch on the following step, outside the damage iteration.
-    d.larvae++;(d.queued??=[]).push({x:e.x,z:e.z});
+    d.larvae++;(d.queued??=[]).push({x:e.x,z:e.z,lane:e.lane,source:e.source,home:e.home,wait:.68});
+    g.event('hatch',{x:e.x,z:e.z});
   }
 }
 function incident(g,dt){
   const s=g.s,p=s.player,d=s.ops;
   if(d.queued?.length){
     for(const spot of d.queued){
+      spot.wait=(spot.wait||0)-dt;
+      if(spot.wait>0)continue;
       if(s.foes.length>=42)break;
-      const e=g.spawn('skitter');s.total++;
-      Object.assign(e,spot);e.hp=Math.ceil(.52*e.hp);resolve(e);
+      const e=g.spawn('skitter',spot,true);s.total++;
+      e.hp=Math.ceil(.52*e.hp);spot.done=true;
     }
-    d.queued.length=0;
+    d.queued=d.queued.filter(q=>!q.done);
   }
-  if(s.phase!=='fight'||!d.threats.length)return;
+  if(s.phase!=='fight'||!d.threats.length||!sources(s).length)return;
   if(d.shock>0){
     d.shock=Math.max(0,d.shock-dt);
     if(!d.shock){
@@ -121,7 +123,7 @@ function incident(g,dt){
     const dir=(p.dx||0)>0?1:-1;
     for(let j=-3;j<=3;j++){
       let span=1.55+j*.176;
-      s.strikes.push({x:p.x+dir*j*2.81,z:p.z,r:2.26,span,life:span,source:-5,damage:17+s.wave*2});
+      s.strikes.push({x:p.x+dir*j*2.81,z:p.z,r:2.26,weather:true,span,life:span,source:-5,damage:17+s.wave*2});
     }
     g.event('warning');
   }
@@ -135,10 +137,10 @@ function site(g,p,r,phase=0,buffer=.93){
   for(let j=0;j<40;j++){
     const theta=phase+(j<14?g.rng()-.5:j*2.39996);
     const x=p.x+Math.sin(theta)*r,z=p.z-Math.cos(theta)*r;
-    if(z>REAR-2||Math.abs(x)>LIMIT-2||!clearSpot(x,z,buffer))continue;
+    if(z>REAR-2||Math.abs(x)>LIMIT-2||laneAt(x)!==laneAt(p.x)||!clearSpot(x,z,buffer,s.world))continue;
     if(!s.allies.some(a=>a.kind==='tank'&&sq(a.x-x,a.z-z)<10))return {x,z};
   }
-  const a={x:p.x,z:p.z-r,h:0,r:buffer};resolve(a);return {x:a.x,z:a.z};
+  const a={x:p.x,z:p.z-r,h:0,r:buffer};resolve(a,false,s.world);return {x:a.x,z:a.z};
 }
 export function operation(g,id){
   const s=g.s,p=s.player,d=decks(s);
@@ -216,6 +218,11 @@ export function operations(g,dt){
   if(s.range||p.dead)return;
   incident(g,dt);
   if(s.offering||p.dead||s.sortie)return;
+  if(s.world.activeQuest){
+    if(d.job)d.job.until+=dt;
+    if(p.ride)p.ride.until+=dt;
+    return;
+  }
   const j=d.job;
   if(s.foes.some(e=>e.kind==='ark'&&!e.dead)){
     if(j){
@@ -225,7 +232,7 @@ export function operations(g,dt){
     return;
   }
   if(!j){
-    if(s.time>d.next&&!s.foes.some(e=>isChief(e.kind)))operation(g);
+    if(s.time>d.next&&!s.foes.some(e=>isChief(e.kind))&&sources(s).length)operation(g);
     return;
   }
   if(j.done||j.n>=j.need){end(g,true);return}
@@ -265,15 +272,18 @@ export function operations(g,dt){
       // Steer towards the clearest forward lane, pausing when out of contact.
       if((j.steer||0)<=s.time){
         j.steer=s.time+.43;
-        const a=[0,.43,-.43,.89,-.89,1.39,-1.39].find(a=>clearSpot(x+Math.sin(a)*1.86,z-Math.cos(a)*1.86,1.52));
+        const a=[0,.43,-.43,.89,-.89,1.39,-1.39].find(a=>clearSpot(x+Math.sin(a)*1.86,z-Math.cos(a)*1.86,1.52,s.world));
         tank.baseAngle=Math.PI-(a??0);
       }
       tank.z-=dt*1.68*Math.cos(Math.PI-tank.baseAngle);tank.x+=dt*1.68*Math.sin(tank.baseAngle);
-      resolve(tank);tank.homeX=j.x=tank.x;tank.homeZ=j.z=tank.z;
+      resolve(tank,false,s.world,x);tank.homeX=j.x=tank.x;tank.homeZ=j.z=tank.z;
     }
   }else if(j.id==='prey'){
     if(!j.target&&s.foes.length<42&&s.phase==='fight'){
-      const e=g.spawn('titan');s.total++;
+      const h=birthPoint(s);
+      if(!h){end(g,false);return}
+      g.event('hatch',{x:h.x,z:h.z});
+      const e=g.spawn('titan',h,true);s.total++;
       e.elite=true;e.armor=true;e.marked=true;e.hunter=true;e.hp=e.maxHp=Math.ceil(e.maxHp*2.22);
       j.target=e.id;
     }
