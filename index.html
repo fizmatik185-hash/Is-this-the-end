@@ -18,27 +18,8 @@
 <title>Это конец? · Ульи и три фронта</title>
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="manifest" href="game.webmanifest">
-<link rel="preload" as="image" href="img/stage.webp">
-<link rel="stylesheet" href="fronts.css">
-</head>
-<body>
-<canvas id="world" aria-label="Трёхмерное поле боя"></canvas>
-<canvas id="markers"></canvas>
-<div class="vignette"></div><div id="wound"></div>
-<main id="game" hidden></main>
-<section id="front"></section>
-<section id="modal" hidden></section>
-<div id="loading" role="status"><div class="loading-mark">★</div><span>ЗАГРУЗКА</span></div>
-<noscript><p style="position:fixed;inset:0;z-index:10;background:#101c28;padding:15vw">Для игры нужен JavaScript.</p></noscript>
-<script>
-window.addEventListener('error',function(e){
-  if(e.target&&e.target.tagName==='SCRIPT'){
-    var el=document.getElementById('loading');
-    el.innerHTML='<span>Не удалось загрузить игру. Проверь подключение.</span><button class="minor" onclick="location.reload()">Попробовать снова</button>';
-    el.hidden=false;
-  }
-},true);
-</script>
-<script src="fronts.js" defer></script>
-</body>
-</html>
+
+<link rel="canonical" href="./fronts.html">
+<script>location.replace('./fronts.html'+location.search+location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0;url=./fronts.html"></noscript>
+</head><body><a href="./fronts.html">Открыть «Ульи и три фронта»</a></body></html>
