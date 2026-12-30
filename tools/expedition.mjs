@@ -6,6 +6,7 @@ import {nearNPC} from '../src/outposts.js';
 import {laneAt,postFor,SIDE,SPAN} from '../src/front.js';
 import {beginSortie} from '../src/sorties.js';
 import {claim} from '../src/contracts.js';
+import {active} from '../src/squad.js';
 import {earned} from '../src/career.js';
 const seed=Number(process.env.SEED)||1234;
 const pilot=()=>new Driver(seed,!!process.env.VERBOSE),fire={fire:true};
@@ -41,6 +42,14 @@ function early(){
   assert.ok(sites(d.s,0,0)[0].dead);
   console.log('Copper after destroying the first hive early, next sector',Math.round(at));
 }
+function checkContracts(d,kinds){
+  // A patrol can also finish one of the earlier radio orders en route.
+  // Check the NPC receipts individually and reconcile both reward sources.
+  const receipts=Object.values(d.s.world.contracts);
+  assert.deepEqual(receipts.map(q=>q.kind).sort(),[...kinds].sort());
+  assert.equal(d.s.tour.missions,receipts.length+(d.events.success||0));
+  assert.equal(d.g.career.stats.missions,d.s.tour.missions);
+}
 function contracts(){
   const d=pilot();
   d.meet();d.order('guard');d.reload();
@@ -57,8 +66,7 @@ function contracts(){
   const q=d.s.world.activeQuest;
   assert.notEqual(nearNPC(d.s).post,q.post);d.snapshot('turn-in');
   d.collect('recruit');d.reload();assert.equal(claim(d.g,'recruit'),false);
-  assert.equal(Object.keys(d.s.world.contracts).length,3);
-  assert.equal(d.s.tour.missions,3);
+  checkContracts(d,['guard','nests','rescue']);
   d.walk(0,-21.4,{timeout:30});
   const recruit=d.s.allies.find(a=>a.callsign);
   d.run(39,()=>({jump:d.danger()}),()=>recruit?.kills>0);
@@ -75,13 +83,23 @@ function cross(){
   d.passage(-1,0);d.walk(-36,2);
   d.g.order('hold');assert.ok(d.defend(1),d.show('iron'));
   const iron=d.s.time;d.reload();
-  assert.ok(d.s.allies.some(a=>a.role&&laneAt(a.x)===-1));
+  const outbound=d.s.allies.filter(a=>a.role&&laneAt(a.x)===-1).map(a=>a.id);
+  assert.ok(outbound.length);
   if(d.s.unit.anchor)assert.ok(d.g.order('hold')); // «За мной»
-  d.walk(-35,0);d.walk(-27,0);d.run(3);
-  assert.ok(d.s.allies.some(a=>a.role&&laneAt(a.x)===0));
-  d.passage(1,0);d.walk(26,0);d.meet();d.reload();
+  // The last kill can happen in the middle of an assault. Cover the
+  // retreat and help an injured squad member through the actual opening.
+  const cover=d.p.hp<.7*d.p.maxHp||d.s.allies.some(a=>a.role&&(a.down||a.hp<a.maxHp*.4));
+  if(cover)d.g.order('medic')||d.g.order('sos');
+  d.walk(-35,0,{fire:cover});d.walk(-27,0,{fire:cover});
+  if(!d.s.allies.some(active))d.g.order('sos');
+  d.run(3,()=>({trigger:cover,jump:cover&&d.danger()}));
+  assert.ok(d.s.allies.some(a=>outbound.includes(a.id)&&active(a)&&laneAt(a.x)===0),d.show('escort'));
+  d.passage(1,0);d.walk(26,0,{fire:cover});
+  d.walk(3.65,4.06,{until:()=>!!nearNPC(d.s),fire:cover});d.reload();
   assert.equal(laneAt(d.p.x),0);assert.equal(Object.keys(d.s.world.cuts).length,2);
-  assert.equal(d.s.tour.missions,1);
+  checkContracts(d,['fangs']);
+  assert.equal(Object.values(d.s.world.contracts)[0].reward,'force');
+  console.log('NPC orders',Object.keys(d.s.world.contracts).length,'radio orders',d.events.success||0,'squad crossed back');
   console.log('Clean profile, 20 fangs, copper, iron, return in seconds',Math.round(copper),Math.round(iron),Math.round(d.s.time));
   return d;
 }
@@ -190,5 +208,6 @@ function defence(){
   assert.ok(sources(d.s).some(m=>m.uid===h.uid));assert.ok(d.loads>=5);
 }
 const runs={silence,early,contracts,route:()=>flanks(cross()),siege,raid,defence};
+if(process.env.CHECK==='cross')runs.cross=cross;
 if(process.env.CHECK)assert.ok(Object.hasOwn(runs,process.env.CHECK),'Unknown scenario');
 for(const [k,run] of Object.entries(runs))if(!process.env.CHECK||process.env.CHECK===k)run();

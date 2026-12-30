@@ -1,10 +1,14 @@
 // Mobile end-to-end checks. All fixtures are real saves recorded by expedition,
-// except the legacy one recorded on 3.1.0. Inputs here use Chromium touch events.
+// except the legacy one recorded on 3.1.0. Use Chromium touch events for UI
+// and fixed-step input replay for the long retreat and its 120-second wait.
 import {chromium} from 'playwright-core';
 import {execFileSync} from 'node:child_process';
 import {mkdir,readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {serve} from './serve.mjs';
+import {Driver} from './patrol.mjs';
+import {Battle,freshInput,STEP} from '../src/game.js';
+import {profile,earned} from '../src/career.js';
 
 const cases=process.env.ONLY?.split(',');
 const selected=id=>!cases||cases.includes(id);
@@ -192,6 +196,66 @@ async function review(name,w,h){
   }
   await shot(p,name);await p.close();console.log('Resumed',name);
 }
+// Replay walks computed from the current save. Only control inputs return
+// to the page. The game handles obstacles, camera streaming and persistence.
+async function retreat(){
+  const saved=await fixture('last-brood');
+  assert.ok(saved.run.foes.length>0&&saved.run.world.destroyed===1);
+  const p=await open(720,360,'last-brood');
+  const observe=async expectedTile=>{
+    const state=await p.evaluate(()=>{
+      qa.refresh();qa.persist();
+      const s=qa.battle.s,h=Object.values(s.world.sites).flat().find(m=>m.intro);
+      return {tile:qa.view.terrain.tiles.has('0_-1'),uid:h.uid,dead:h.dead,career:qa.career,
+        score:s.score,wave:s.wave,paid:s.world.paid,phase:s.phase,foes:s.foes.length,strikes:s.strikes.length};
+    });
+    assert.equal(state.tile,expectedTile);
+    assert.ok(state.dead&&state.phase==='rest'&&state.wave===1&&state.paid===1);
+    assert.equal(state.foes+state.strikes,0);
+    return [state.uid,state.score,earned(state.career)];
+  };
+  const walk=async(x,z)=>{
+    const {s,c}=await p.evaluate(()=>JSON.parse(JSON.stringify({s:qa.battle.s,c:qa.career})));
+    const inputs=[];
+    class Trace extends Driver{
+      step(input){inputs.push({...freshInput(),...input});super.step(input)}
+    }
+    const d=new Trace(s.seed);
+    d.g=new Battle(s,0,profile(c));
+    d.walk(x,z,{timeout:23});
+    const pos=await p.evaluate(({inputs,dt})=>{
+      const g=qa.battle;
+      for(let i=0;i<inputs.length;i++){
+        g.step(dt,inputs[i]);
+        if(g.s.offering)g.chooseAuto();
+        if(i%60===0)qa.refresh();
+      }
+      return [g.s.player.x,g.s.player.z];
+    },{inputs,dt:STEP});
+    assert.ok(Math.hypot(pos[0]-x,pos[1]-z)<.9);
+  };
+  // Freeze the browser frame loop so slow GPUs cannot add unrecorded ticks.
+  await p.evaluate(({input,dt})=>{
+    qa.pause();
+    const g=qa.battle;
+    for(let i=0;i<15/dt&&g.s.phase!=='rest';i++)g.step(dt,input);
+  },{input:{...freshInput(),trigger:true},dt:STEP});
+  const expected=await observe(true);
+  await p.evaluate(({input,dt})=>{
+    const g=qa.battle;
+    for(let i=0;i<120/dt;i++){
+      g.step(dt,input);
+      if(g.s.foes.length||g.s.strikes.length||g.s.wave!==1)throw Error('Attack on cleared ground at tick '+i);
+    }
+  },{input:freshInput(),dt:STEP});
+  assert.deepEqual(await observe(true),expected);
+  await walk(2.5,42);assert.deepEqual(await observe(false),expected);
+  await p.reload();await tap(p,'continue');
+  await until(p,()=>window.qa?.battle&&qa.mode==='battle'&&!qa.sheet);
+  await p.evaluate(()=>qa.pause());assert.deepEqual(await observe(false),expected);
+  await walk(0,0);assert.deepEqual(await observe(true),expected);
+  await p.close();console.log('Last brood, 120 quiet seconds, tile eviction, reload and safe return OK',expected);
+}
 async function offline(){
   const p=await open(412,915,'',true);
   assert.equal(await p.evaluate(()=>!window.qa&&!!window.LOCAL_ASSETS&&!navigator.onLine),true);
@@ -205,6 +269,7 @@ try{
   if(selected('fresh'))await fresh();
   for(const l of [-1,1])if(selected(l<0?'copper':'iron'))await cut(l);
   for(const [id,w,h] of [['legacy',390,844],['turn-in',320,568],['cleared',568,320],['bastion',844,390],['matron',768,1024],['breaker',1024,768]])if(selected(id))await review(id,w,h);
+  if(selected('last-brood'))await retreat();
   if(selected('file'))await offline();
   assert.deepEqual(failures,[]);
 }catch(e){
