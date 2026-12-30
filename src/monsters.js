@@ -1,3 +1,5 @@
+import {wildModels,poseWild} from './brood-art.js';
+import {nativeKinds} from './wildlife.js';
 import {Shape,lit,matrix,child} from './geometry.js';
 import {queen,herald,poseQueen,poseHerald,ark,poseArk} from './chiefs.js';
 import {TAU} from './field.js';
@@ -134,11 +136,12 @@ function flyer(big){
 }
 export function buildMonsters(){
   const d=demon();
-  return {beetle:beetle('beetle'),skitter:beetle('skitter'),spitter:beetle('spitter'),demon:d,titan:d,boss:demon(true),queen:queen(),herald:herald(),ark:ark(),wing:flyer(false),horror:flyer(true)};
+  return {...wildModels(),beetle:beetle('beetle'),skitter:beetle('skitter'),spitter:beetle('spitter'),demon:d,titan:d,boss:demon(true),queen:queen(),herald:herald(),ark:ark(),wing:flyer(false),horror:flyer(true)};
 }
 export function poseMonster(put,libs,e,t,root,fallen=false,lod=false){
   const k=e.kind,m=libs.foes[k],phase=e.walk||0,run=e.motion||0,att=e.wind>0?1-e.wind/e.maxWind:0;
   const kick=(e.recoil||0)*4,die=fallen?1:0;
+  if(nativeKinds.includes(k))return poseWild(put,m,e,t,root,att,kick,lod);
   if(k==='ark')return poseArk(put,m,e,t,root,att,kick,lod);
   if(k==='queen')return poseQueen(put,m,e,t,root,att,kick);
   if(k==='herald')return poseHerald(put,m,e,t,root,att,kick,lod);

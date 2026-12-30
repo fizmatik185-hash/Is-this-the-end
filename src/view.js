@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {matrix,child,Batch,lit} from './geometry.js';
+import {drawFront} from './front-view.js';
+import {buildFieldKit,poseTurret} from './emplacements.js';
 import {buildSoldier,poseSoldier} from './soldier.js';
 import {makeScarf} from './cloth.js';
 import {inspectScene,inspect} from './inspection.js';
@@ -12,7 +14,7 @@ import {warEffects} from './warfx.js';
 import {Effects} from './effects.js';
 import {elevation,mix,sq,smooth,bound} from './field.js';
 import {makeLook,printShader,SUN,LIGHTS,FILL,heatAt} from './surface.js';
-import {isChief,getBand,indexAt,recordOf} from './front.js';
+import {laneAt,isChief,getBand,indexAt,recordOf} from './front.js';
 const fogColors=[0xbed2cf,0x8999ae,0xd98a67,0xc34632,0x4f99ac].map(hex=>new T.Color(hex));
 
 const V=T.Vector3;
@@ -45,7 +47,7 @@ function previewModels(){
   return {material:material(),hero:buildSoldier(true),guns:{rifle:buildWeapon('rifle')}};
 }
 export function models(libs=previewModels()){
-  return Object.assign(libs,{soldier:buildSoldier(false),guns:armory(libs.guns),foes:buildMonsters(),tank:tank(),plane:plane()});
+  return Object.assign(libs,{kit:buildFieldKit(),soldier:buildSoldier(false),guns:armory(libs.guns),foes:buildMonsters(),tank:tank(),plane:plane()});
 }
 function lights(scene,shadow){
   const sky=new T.HemisphereLight(LIGHTS[1],LIGHTS[2],1);
@@ -184,7 +186,9 @@ export class View {
     // Bias toward the closer edge and leave room for the boss health strip.
     const padding=Math.max(Math.abs(bx)*2.18/aspect,bz*1.64+5,-bz*1.29+5);
     const want=bound(padding,base*(aspect<.84?1.13:1.192),Math.min(44,base*1.44));
-    const dist=mix(base,want,focus);
+    // The first mouth must stay below the map button even on a 2:1 phone.
+    const start=!s.sortie&&!s.range&&!s.world.destroyed?1-smooth(2,6,Math.hypot(p.x,p.z)):0;
+    const dist=mix(Math.max(base,start*20.8),want,focus);
     if(Math.abs(dist-this.distance)>.022||instant){
       this.frameDistance(mix(this.distance,dist,instant?1:1-Math.exp(-dt*2.96)));
     }
@@ -192,7 +196,7 @@ export class View {
     const a=bound(bx*.431,-limitX,limitX);
     const b=bound(bz*(bz>0?.562:.416)-.241-(boss?.fly||0)*.315,-dist*.169,dist*.248);
     const dx=mix(Math.sin(p.a)*lead,a,focus);
-    const dz=mix(Math.cos(p.a)*lead-1.19,b,focus);
+    const dz=mix(Math.cos(p.a)*lead-1.19-start*2.53,b,focus);
     this.cx=mix(this.cx,p.x+dx,ease);
     this.cz=mix(this.cz,p.z+dz,ease);
     this.cy=mix(this.cy,elevation(p.x,p.z)*.47+.47+p.h*.16+.65*focus,ease);
@@ -220,7 +224,8 @@ export class View {
     this.boundsSphere.radius=e.kind==='tank'||e.kind==='plane'?3.6:isChief(e.kind)?4.7:2.56;
     if(!this.frustum.intersectsSphere(this.boundsSphere))return;
     let floor=elevation(e.x,e.z),size=hero?1.119:e.size||1;
-    const pos=matrix(e.x,floor+(e.h||0),e.z,e.a,0,0,size);
+    const lift=e.rise>0?e.rise/e.riseSpan:0;
+    const pos=matrix(e.x,floor+(e.h||0)-lift*e.r*1.56,e.z,e.a,-lift*.36,0,size*(1-lift*.69));
     const glow=e.flash>.038?lit(0xffcfba,2.04):e.chill>0?lit(0x8fd5ff,2.54):e.corrosion>0?lit(0x97ff72,1.64):e.elite?lit(0xffb688,1.56):hero?lit(0xffedc3,1.65):0xffffff;
     const put=(geo,m)=>batch.put(geo,m,glow,hero?this.lead:this.libs.material);
     if(hero&&e.ride){
@@ -239,6 +244,8 @@ export class View {
     }else if(hero||e.kind==='soldier'){
       fx.shadow(e.x,e.z,.646,.693,e.a);
       poseSoldier(put,libs,e,t,e.down?child(pos,0,.19,0,0,1.456,.37):pos,hero,!!e.down);
+    }else if(e.kind==='turret'){
+      fx.shadow(e.x,e.z,1.03,1.09,0);poseTurret(put,libs.kit,e,t,pos);
     }else if(ally){
       if(e.kind==='tank')fx.shadow(e.x,e.z,1.889,2.78,e.a);
       else fx.shadow(e.x-1.2,e.z+1.24,2.671,1.2,e.a);
@@ -282,13 +289,20 @@ export class View {
     const p=s.player,t=s.time,fx=this.fx;
     fx.tune(s);
     this.look.strength.value=this.settings.print??(this.settings.style==='light'?0:1.13);
-    const d=-this.cz,heat=this.look.heat.value=heatAt(this.cz);
+    const lane=laneAt(p.x),d=-this.cz,heat=this.look.heat.value=lane?0:heatAt(this.cz);
     this.scene.fog.color.copy(fogColors[0]).lerp(fogColors[1],smooth(32,74,d)).lerp(fogColors[2],smooth(75,120,d)).lerp(fogColors[3],smooth(116,195,d)).lerp(fogColors[4],smooth(188,224,d)*(1-heat));
     this.lights.key.color.copy(LIGHTS[0]);this.lights.key.color.g*=1-.46*heat;this.lights.key.color.b*=1-.43*heat;
+    this.lights.sky.color.copy(LIGHTS[1]);
+    if(lane){
+      this.scene.fog.color.set(lane<0?0x7dada0:0x9adefd);
+      this.lights.key.color.set(lane<0?0xf7de8a:0xd1efff).multiplyScalar(lane<0?3.52:3.19);
+      this.lights.sky.color.set(lane<0?0x92dcc9:0x75c4ff).multiplyScalar(1.75);
+    }
     this.terrain.update(this);
     if(this.level==='normal'&&(this.iter++%2===0||dt===0))this.renderer.shadowMap.needsUpdate=true;
     this.batch.start();
     this.fallen(s,t);
+    drawFront(this,s);
     for(let c of s.corpses){
       if(!this.near(c.x,c.z))continue;
       const root=matrix(c.x,elevation(c.x,c.z)+.103,c.z,c.a,.09,0,c.size);

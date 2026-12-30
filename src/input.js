@@ -19,10 +19,20 @@ export class Controls {
       if(!this.active())return;
       e.preventDefault();this.engage();this.jump=true;
     });
+    const interact=byId('interact');
+    this.cutting=null;
+    interact.addEventListener('pointerdown',e=>{
+      if(!this.active()||interact.dataset.mode!=='cut')return;
+      e.preventDefault();this.engage();this.cutting=e.pointerId;
+      interact.setPointerCapture(e.pointerId);
+    });
+    for(const name of ['pointerup','pointercancel','lostpointercapture'])interact.addEventListener(name,e=>{
+      if(this.cutting===e.pointerId)this.cutting=null;
+    });
     pad.addEventListener('contextmenu',e=>e.preventDefault());
     window.addEventListener('keydown',e=>{
       if(!this.active())return;
-      if(['Space','ArrowUp','ArrowDown','ArrowRight','ArrowLeft','KeyW','KeyS','KeyA','KeyD','KeyF'].includes(e.code))e.preventDefault();
+      if(['Space','ArrowUp','ArrowDown','ArrowRight','ArrowLeft','KeyW','KeyS','KeyA','KeyD','KeyF','KeyC'].includes(e.code))e.preventDefault();
       if(e.code==='Space'&&!e.repeat)this.jump=true;
       this.keys.add(e.code);
     });
@@ -82,7 +92,8 @@ export class Controls {
     }
     if(this.tap){trigger=true;manual=this.tap.manual;yaw=this.tap.yaw;this.tap=null}
     let jump=this.jump;this.jump=false;
-    this.i={x,z,trigger,manual,yaw,jump};return this.i;
+    const cut=byId('interact').dataset.mode==='cut'&&(k.has('KeyC')||this.cutting!=null);
+    this.i={x,z,trigger,manual,yaw,jump,cut};return this.i;
   }
   clear(held=false){
     // Picking up a gun is involuntary. Keep fingers that are still touching
@@ -91,6 +102,6 @@ export class Controls {
       for(let pointerId of this.sticks.keys())this.up({pointerId},false);
       this.keys.clear();
     }
-    this.jump=false;this.tap=null;this.i=freshInput();
+    this.cutting=null;this.jump=false;this.tap=null;this.i=freshInput();
   }
 }

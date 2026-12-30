@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {biomeProps,wildTile} from './flora.js';
 import {packSector,mountSector} from './sectors.js';
 import {prepareTiles,prepared,takeTile,streaming} from './stream.js';
 import {Shape,matrix,tint,lit} from './geometry.js';
@@ -125,7 +126,7 @@ function populate(tx,tz,geo,libs){
   // Sunken train tracks, a damaged crossover and a timber pedestrian path.
   if(band.i===1){
     const a=Math.atan2(1,.32);
-    for(let j=-61;j<=61;j++){
+    for(let j=-43;j<=43;j++){
       let x=j*.689,z=railZ(x);
       if(!here(x,z))continue;
       const g=cell(x,z);
@@ -179,20 +180,7 @@ function populate(tx,tz,geo,libs){
 function scatter(t){
   const {band,rng,rnd,cell,loX,loZ,hiX,hiZ,place,mark,here}=t;
   const near=Math.abs(loX+TILE/2)<=35;
-  // The road ends at a real fence in the south. To the north the wire follows
-  // the sides of the embankment only, leaving the front open indefinitely.
-  for(let side of [-1,1]){
-    const x=side*(WIDTH+.79);
-    if(!(x>=loX&&x<hiX))continue;
-    for(let j=0;j<8;j++){
-      const z=loZ+j*TILE/8;if(z>REAR+1)continue;
-      const h=elevation(x,z),g=cell(x,z);
-      g.rod(wood,[x,h-.288,z],[x+.068,h+1.571,z],.106,.077,5);
-      if(j%2===0)g.box(0xc43828,x+.049,h+1.211,z,.148,.177,.393,.182,.136);
-      for(let y of [.539,1.103])g.rod(coal,[x,h+y,z],[x,elevation(x,z+TILE/8)+y,z+TILE/8],.033,.033,4);
-      for(let k=0;k<3;k++)g.rod(iron,[x,h+.832,z+k*.831],[x,h+1.25,z+k*.831+.222],.039,0,4);
-    }
-  }
+  if(Math.abs(loX+TILE*.5)>30){wildTile(t);return}
   const forest=band.i===2||band.zone==='grove';
   for(let j=0;j<(forest?29:near?14:8);j++){
     let x=rnd(loX,hiX),z=rnd(loZ,hiZ);
@@ -241,7 +229,7 @@ function scatter(t){
   }
 }
 export function prepareGeometry(){
-  return {...makeScenery(),...landmarks()};
+  return {...makeScenery(),...landmarks(),...biomeProps()};
 }
 export function buildTile(x,z,geo,libs){
   const floor=groundTile(x,z);

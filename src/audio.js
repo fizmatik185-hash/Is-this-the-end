@@ -64,7 +64,26 @@ export class Sound {
     }else amp.connect(this.bus);
     src.start(t,from);src.stop(t+d);return true;
   }
-  play(live){this.live=live;this.sync()}
+  play(live){this.live=live;this.sync();if(!live)this.weather(0)}
+  // A single filtered noise source crossfades between rain and glacial wind.
+  // It uses the effects bus, including mute, app suspension and radio pauses.
+  weather(lane){
+    const c=this.ctx;
+    if(!c||lane===this.biome)return;
+    this.biome=lane;
+    if(!lane&&!this.wind)return;
+    if(!this.wind){
+      const src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain();
+      src.buffer=this.noise;src.loop=true;filter.type='bandpass';
+      gain.gain.value=0;src.connect(filter);filter.connect(gain);gain.connect(this.bus);
+      src.start();this.wind={filter,gain,src};
+    }
+    const {filter,gain,src}=this.wind,t=c.currentTime;
+    gain.gain.setTargetAtTime(!lane?0:lane>0?.159:.052,t,lane?.35:.058);
+    filter.frequency.setTargetAtTime(lane>0?462:3640,t,.37);
+    filter.Q.setTargetAtTime(lane>0?2.91:.76,t,.27);
+    src.playbackRate.setTargetAtTime(lane>0?.71:1.14,t,.37);
+  }
   limit(id,sec){
     const t=this.ctx.currentTime;
     if(t-(this.last[id]??-10)<sec)return false;
@@ -98,6 +117,25 @@ export class Sound {
     const k=e.kind;
     const pan=player&&e.x!=null?Math.max(-.72,Math.min(.72,(e.x-player.x)*.079)):0;
     switch(e.t){
+      case 'hatch':
+        // Two wet clicks precede the rising hiss at the actual mouth.
+        this.sample('clicks',.66,.72,pan);this.noiseFX(1550,.32,.53,.036,'bandpass');
+        this.tone(92,245,.33,.22,'triangle');this.tone(148,53,.36,.24,'triangle',.32);
+        break;
+      case 'tell':
+        if(this.limit('tell',.23)){
+          if(['breaker','kite','burrow'].includes(k))this.noiseFX(6250,.31,.54,.02,'bandpass');
+          this.tone(266,68,.36,.17,'sawtooth');this.sample('jaws',.42,.86,pan);
+        }
+        break;
+      case 'snip':
+        this.sample('bolt',.6,e.done?.83:1.16,pan);
+        this.noiseFX(3570,.44,.144,.01,'highpass');
+        this.tone(e.done?1490:750,255,e.done?.339:.141,.137,'triangle',.015);
+        if(e.done){this.vibrate(24);this.noiseFX(628,.38,.55,.1)}
+        break;
+      case 'silence':
+        this.sample('molt',.56,.69,pan);this.tone(109,33,.73,.39,'triangle');break;
       case 'fire':{
         if(!this.limit('fire',.047))break;
         if((k==='rifle'||k==='triple')&&this.limit('reload',.116)){

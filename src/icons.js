@@ -1,4 +1,9 @@
 const lines={
+  copper:'<path d="M3 21V3m18 18V3M3 7h18M3 16h18M6 5l4 4m4 5l4 4M9 5L5 9m14 5l-4 4"/>',
+  iron:'<path d="M4 21V6l2-4 2 4v15m8 0V6l2-4 2 4v15M2 9h20M2 17h20M8 9l8 8M8 17l8-8"/>',
+  snow:'<path d="M12 2v20M3 7l18 10M3 17L21 7M9 4l3 3 3-3M9 20l3-3 3 3M3 11l4-1-1-4M18 18l-1-4 4-1M3 13l4 1-1 4M18 6l-1 4 4 1"/>',
+  cutters:'<circle cx="5.4" cy="17.7" r="3"/><circle cx="18.6" cy="17.7" r="3"/><path d="M8 16l7-9 1-4 4 1-6 7m2 5L9 7 8 3 4 4l6 7"/><circle cx="12" cy="11" r="1.5"/>',
+  nest:'<path d="M12 2l8 5v10l-8 5-8-5V7zM12 7l4 3v4l-4 3-4-3v-4z"/>',
   tiles:'<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
   check:'<path d="M3 12l6 6L21 5" stroke-width="2.7"/>',
   nearer:'<circle cx="10" cy="10" r="7"/><path d="M16 16l5 5M7 10h6m-3-3v6"/>',

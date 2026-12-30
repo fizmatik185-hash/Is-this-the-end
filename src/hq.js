@@ -108,7 +108,7 @@ export function ordersUI(s){
     const state=a?.down?'Ранен · '+Math.ceil(a.down)+' с':a?Math.ceil(a.hp)+' / '+a.maxHp+' · '+a.kills+' убито':'На посту';
     const act=id==='sapper'&&!s.foes.length?'Нет целей':cd?cd+' с':b.skill;
     return `<div class="squad-row${!a?' absent':''}" style="--unit:${b.color}">
-       ${I(b.icon)}<div><b>${b.name} <small>${b.job}</small></b>
+       ${I(b.icon)}<div><b>${a?.callsign||b.name} <small>${b.job}</small></b>
        <p>${a?a.down?'Подойди к бойцу, чтобы спасти его.':b.desc:'Ищи на постах и у медпункта.'}</p>
        </div>
        <aside><span>${state}</span>${a&&!a.down?'<button data-action="command/'+id+'" '+(cd||act==='Нет целей'?'disabled':'')+'>'+act+'</button>':''}</aside>
@@ -117,12 +117,12 @@ export function ordersUI(s){
   return `<article class="panel command">
     <header class="head"><div><div class="eyebrow">Отряд · ${team.length} / 3</div><h2>Приказы</h2></div>${iconBtn('back','close','Закрыть')}</header>
     <section class="scroll">
-    <div class="comm-facts">${summary('Убито отрядом',t.team)}${summary('Лечение Зои',Math.floor(u.healed))}${summary('Приказы',t.orders)}</div>
+    <div class="comm-facts">${summary('Убито отрядом',t.team)}${summary('Лечение',Math.floor(u.healed))}${summary('Приказы',t.orders)}</div>
     ${team.length?'':btn('command/sos',I('team')+(cd?'Подкрепление · '+cd+' с':'Подкрепление'),'minor sos').replace('<button',cd?'<button disabled':'<button')}
     <div class="radio-crew">${rows}</div>
     <p class="comm-rule">${team.length?'После приказа рация занята '+radioDelay(s)+' с. За успешное задание связь возвращается сразу. На позиции отряд наносит на 36% больше урона.':'Нет бойцов в строю. Вызови подкрепление.'}</p>
     ${s.sortie?'<div class="op-notes"><b>'+I(sorties[s.sortie.id].icon)+sortieText(s)+'</b><p>'+sorties[s.sortie.id].brief+'</p></div>':''}
-    ${j?'<div class="op-notes"><b>'+I(jobs[j.id].icon)+jobs[j.id].name+' · '+Math.ceil(j.until-s.time)+' с</b><p>'+jobs[j.id].brief+' Награда за успех — 6 ★ и выбор улучшения.</p></div>':''}
+    ${j&&!s.world.activeQuest?'<div class="op-notes"><b>'+I(jobs[j.id].icon)+jobs[j.id].name+' · '+Math.ceil(j.until-s.time)+' с</b><p>'+jobs[j.id].brief+' Награда за успех — 6 ★ и выбор улучшения.</p></div>':''}
     ${s.ops.threats.map(k=>'<div class="op-notes red"><b>'+I('kill')+perils[k].name+'</b><p>'+perils[k].info+'</p></div>').join('')}
     <div class="op-notes"><b>${I('dna')}Мутации · ${t.genes.length} / 10</b><p>${progress}</p></div>
     ${t.genes.map(k=>'<div class="op-notes"><b>'+I(anomalies[k].icon)+anomalies[k].name+'</b><p>'+anomalies[k].info+'</p></div>').join('')}

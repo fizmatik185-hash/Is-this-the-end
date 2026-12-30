@@ -95,6 +95,7 @@ const rough=(x,z)=>{
   k=Math.imul(k^(k>>>16),2246822507);
   return ((k^(k>>>13))>>>0)/4294967296;
 };
+const bioColors=[0x153f3e,0x65913f,0x927243,0x376547,0x68992a,0x254843,0x437fa9,0xa6e7f6,0xdefaff,0x569ed5,0x55cfe4].map(x=>new C(x));
 const color=new C(),dust=new C(),normal=new V();
 function pigment(band,x,z,c){
   const d=-z,wear=smooth(32,142,d),heat=smooth(112,212,d);
@@ -102,6 +103,26 @@ function pigment(band,x,z,c){
   const a=Math.sin(x*.497+z*.3+Math.sin(z*.478)),b=Math.cos(z*.68+x*.363);
   const patch=a+.71*b+.54*Math.sin(x*.973+z*2.173)+.21*Math.cos(x*2.6-z*.341)+.49*grain;
   const soot=smooth(.44,1.22,patch+.37*wear);
+  if(Math.abs(x)>30.5){
+    const green=x<0,path=Math.abs(Math.abs(x)-47.5-Math.sin(z*.153)*1.45);
+    const m=bioColors;
+    if(green){
+      c.copy(m[0]).lerp(m[1],smooth(-1.7,1.8,patch)).lerp(m[2],1-smooth(1.34,3.17+patch*.27,path));
+    }else c.copy(m[6]).lerp(m[7],smooth(-1.6,.38,patch)).lerp(m[8],smooth(.34,2.1,patch));
+    for(const p of band.pools){
+      const q=Math.hypot(x-p.x,z-p.z)/p.r;
+      if(q>1.3)continue;
+      c.lerp(m[green?p.kind==='poison'?4:5:9],1-smooth(.78,1.18,q));
+      if(q<.9)c.lerp(m[green?3:10],.35+.16*a);
+    }
+    let shade=.8+.19*grain;
+    for(const o of band.obstacles){
+      if(Math.abs(o.x-x)>4||Math.abs(o.z-z)>4)continue;
+      const r=Math.hypot(x-o.x,z-o.z);
+      shade*=.53+.47*smooth(.28*o.r,2.21*o.r,r);
+    }
+    return c.multiplyScalar(shade);
+  }
   const offset=x-road(z);
   // Two narrow dark ruts with a snow ridge between them. The road slowly
   // disappears where the forward units have stopped returning.

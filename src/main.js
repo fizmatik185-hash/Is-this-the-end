@@ -1,3 +1,7 @@
+import {laneAt} from './front.js';
+import {dialogue} from './field-office.js';
+import {nearNPC} from './outposts.js';
+import {accept,claim,abandon} from './contracts.js';
 import {fitting,fittingUI} from './fitting.js';
 import {drawStudio,leaveStudio} from './studio.js';
 import {chartUI,drawChart} from './chart.js';
@@ -33,6 +37,9 @@ if(!['eco','normal','high','auto'].includes(settings.quality))settings.quality='
 const score=personalBest(read('best',null));
 let saved=savedRun(read('run',null));
 const career=profile(read('career',null),score);
+const veteran=!!(saved||score.score||read('career',null));
+let training=read('training',null)??saved?.training??{active:!veteran,skip:veteran};
+function storeLesson(t){training=t;write('training',t)}
 let hq=null,fromBench=false,returnedDirect=false;
 if(saved?.tour&&saved.front?.rev===2)account({s:saved,career},true);
 const audio=new Sound(settings);
@@ -111,7 +118,7 @@ function safeShow(){
 function prepare(quiet=false){
   try{
     view??=new View(canvas,settings);
-    if(!quiet){view.prepareCombat();hud??=new Hud(view,settings)}
+    if(!quiet){view.prepareCombat();hud??=new Hud(view,settings,storeLesson)}
     return true;
   }
   catch(err){if(!quiet){console.error(err);safeShow()}return false}
@@ -119,6 +126,7 @@ function prepare(quiet=false){
 function persist(){
   if(!battle||mode!=='battle'||battle.s.range||battle.s.phase==='dead')return;
   const s=battle.s;
+  s.world.dirty=false;
   account(battle,true);
   const banked=write('career',career);
   if((!write('run',s)||!banked)&&!storageWarned){
@@ -171,9 +179,29 @@ function close(){
     if(battle.s.phase==='dead')return;
     if(battle.s.range&&!battle.s.practiced&&sheet==='assembly'){home();return}
     if(battle.s.offering){panel('upgrade',upgradeUI(battle.s));return}
-    if(sheet==='pause'||(sheet==='map'||sheet==='assembly')&&direct)resume();
+    if(sheet==='pause'||sheet==='dialogue'||(sheet==='map'||sheet==='assembly')&&direct)resume();
     else pause();
   }else {sheet='';display(modal,false);androidBack();if(look)look.measure()}
+}
+function talk(){
+  if(mode!=='battle'||sheet||battle.s.offering||battle.s.phase==='dead')return;
+  const a=nearNPC(battle.s);if(!a)return;
+  battle.s.localHint=null;persist();panel('dialogue',dialogue(battle.s,a));
+}
+function respond(action,key){
+  if(sheet!=='dialogue')return;
+  const ok=action==='accept'?accept(battle,key):action==='reward'?claim(battle,key):abandon(battle);
+  if(!ok)return;
+  rememberForms();persist();resume();
+}
+function instruct(action){
+  const playing=mode==='battle'&&!battle.s.range&&!battle.s.sortie;
+  storeLesson(action==='skip'?{active:false,skip:true}:{active:true,start:playing?battle.s.world.destroyed:0});
+  if(playing){
+    hud.stepped=hud.fired=false;battle.s.training=training;
+    battle.s.localHint=null;persist();resume();
+  }else if(mode==='home'&&action!=='skip')start(!!saved);
+  else close();
 }
 function radio(){
   if(!battle||mode!=='battle'||battle.s.phase==='dead'||battle.s.offering)return;
@@ -327,6 +355,10 @@ async function start(continuing=false,range=false,sortie=null){
     }
   }
   battle=g;
+  if(!g.s.range&&!g.s.sortie){
+    if(!continuing||!g.s.training||training!==g.s.training&&training.start>g.s.world.destroyed)training.start=0;
+    g.s.training=training;storeLesson(training);
+  }
   field.classList.toggle('practicing',!!range);
   const label=field.querySelector('.wave-label');
   label.ariaLabel=range?'Сменить мишень':'Карта фронта';
@@ -369,11 +401,12 @@ function frame(dt,real){
     if(s.offering||s.phase==='dead'){acc=0;break}
   }
   doEvents();
+  if(!sheet)audio.weather(laneAt(s.player.x));
   view.render(s,dt);
   hud.sync(s,dt);hud.draw(s,dt,input.i);
   if(s.phase==='dead')finish();
   else if(s.offering){persist();panel('upgrade',upgradeUI(s));rolling=true;setTimeout(()=>{rolling=false},165)}
-  else if(s.time-saveTick>3.8)persist();
+  else if(s.world.dirty||s.time-saveTick>3.8)persist();
   if(!sheet)view.measure(real);
 }
 function requestFrame(){
@@ -522,7 +555,10 @@ document.addEventListener('click',e=>{
     case 'continue':start(true);break;
     case 'new':panel('new',confirmUI());break;
     case 'settings':panel(a,settingsUI(settings));break;
-    case 'help':panel(a,helpUI());break;
+    case 'help':panel(a,helpUI(training));break;
+    case 'talk':talk();break;
+    case 'accept':case 'reward':case 'abandon':respond(a,k);break;
+    case 'lesson':instruct(k);break;
     case 'back':close();break;
     case 'home':persist();home();break;
     case 'pause':pause();break;
@@ -579,6 +615,7 @@ document.addEventListener('keydown',e=>{
     if(e.code==='Escape'&&look.catalog){e.preventDefault();look.run('close');androidBack();return}
     if(e.code==='Enter'&&look.catalog&&e.target===document.body){look.run('wear');return}
   }
+  if(e.code==='KeyC'&&mode==='battle'&&!sheet&&$('interact').dataset.mode==='talk'){talk();return}
   if(e.code==='KeyQ'&&mode==='battle'){radio();return}
   if(e.code==='KeyE'&&mode==='battle'){
     if(sheet==='assembly')close();else if(!sheet||sheet==='pause')inspectGun();

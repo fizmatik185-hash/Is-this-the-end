@@ -5,7 +5,7 @@ import {organs} from './symbiote.js';
 import {eyePosition} from './fusion.js';
 import {has} from './reactions.js';
 import {buildSawDisc} from './grafts.js';
-import {isChief,indexAt,recordOf,postAt,survivors,medic} from './front.js';
+import {isChief,laneAt,indexAt,recordOf,postAt,survivors,medic} from './front.js';
 import {TAU,elevation,bound} from './field.js';
 const V=T.Vector3,axis=new V(0,1,0),mat=(opts={})=>new T.MeshBasicMaterial(opts);
 const jetColors=[0xfeffef,0x94faff,0x43c8ff,0x176eeb];
@@ -282,22 +282,22 @@ export class Effects {
   }
   weather(s,t){
     const p=s.player,v=this.v;
-    const ice=1-v.look.heat.value,detail=v.detail;
+    const l=laneAt(p.x),ice=1-v.look.heat.value,detail=v.detail;
     // World-anchored drifting layers. Flakes move with the wind instead of
     // sliding across the screen in lockstep with the player.
-    const n=detail?133:57;
+    const n=(detail?133:57)*(l>0?1.64:l<0?.67:1);
     const width=32,depth=27;
     const wrap=(x,d)=>x-d*Math.floor(x/d);
     for(let j=0;j<n;j++){
       const snow=j/n<ice,u=snow?1:-1;
       const drift=(.71+.59*(j%6)/5),d=t*drift;
-      const x=p.x+wrap(j*17.891-d*1.35+.28*Math.sin(j+d*2)-p.x+16,width)-16;
+      const x=p.x+wrap(j*17.891-d*(l>0?6.81:l<0?.78:1.35)+.28*Math.sin(j+d*2)-p.x+16,width)-16;
       const z=p.z+wrap(j*7.79+t*.37+.25*Math.cos(d+j)-p.z+13,depth)-13;
       if(!v.near(x,z,2))continue;
-      const y=wrap(j*1.339-d*u*1.524,6.5)-.51;
-      const c=snow?(j%4?0xf2f5ec:0xb4d7e7):j%4?0xea7a37:0xffb324;
+      const y=wrap(j*1.339-d*u*(l<0?5.8:1.524),6.5)-.51;
+      const c=l<0?j%4?0xb4ecdd:0xaed34f:snow?(j%4?0xf2f5ec:0xb4d7e7):j%4?0xea7a37:0xffb324;
       const r=.012+.009*drift;
-      this.put('speck',matrix(x,y,z,0,.023,-u*.86,r,(snow?.073:.053)*drift,r),c);
+      this.put('speck',matrix(x,y,z,0,.023,l<0?-.16:l>0?-1.36:-u*.86,r,(l>0?.22:l<0?.129:snow?.073:.053)*drift,r),c);
     }
     if(!detail)return;
     const steps=this.steps,last=steps.at(-1);

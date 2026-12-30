@@ -8,6 +8,7 @@ import {poseSoldier} from '../src/soldier.js';
 import {poseMonster} from '../src/monsters.js';
 import {drawGun} from '../src/arms.js';
 import {poseVehicle} from '../src/vehicles.js';
+import {poseNest,poseTurret} from '../src/emplacements.js';
 import {matrix} from '../src/geometry.js';
 import {foes,order,weapons} from '../src/catalog.js';
 import {TAU} from '../src/field.js';
@@ -15,6 +16,11 @@ import {modules} from '../src/grafts.js';
 import {recipes} from '../src/reactions.js';
 import {skins,partners} from '../src/career.js';
 
+const structures={
+  'hive-soft':'Мягкое ядро','hive-shell':'Бронированный улей','hive-link':'Связанный улей',
+  'hive-sky':'Воздушный улей','hive-node':'Питающий узел','hive-gate':'Логово стража','hive-vent':'Разлом у рации',
+  turret:'Автоматическая турель',outpost:'Ворота аванпоста',copper:'Медная ограда',iron:'Железная ограда'
+};
 const uniforms=Object.fromEntries([
   ...Object.entries(skins).filter(([id])=>id!=='field').map(([skin,m])=>['kit-'+skin,{skin,name:m.name}]),
   ...Object.entries(partners).map(([role,a])=>['squad-'+role,{role,name:a.name+' · '+a.job}])
@@ -53,6 +59,7 @@ function prepareHybrid(spec){
 }
 for(let k of ['hero','soldier','tank','plane'])for(let [name,g] of Object.entries(libs[k]))partNames.set(g,name);
 for(let k of ['foes','guns'])for(let set of Object.values(libs[k]))for(let [name,g] of Object.entries(set))partNames.set(g,name);
+for(const [name,geometry] of Object.entries(libs.kit))partNames.set(geometry,name);
 function clean(geometry){
   if(processed.has(geometry))return processed.get(geometry);
   const geo=geometry.clone(),c=geo.attributes.color,n=geo.attributes.normal;
@@ -80,6 +87,22 @@ function sample(id,anim,u){
   }else if(weapons[id]||hybrids[id]){
     const fire=anim==='Fire',hybrid=hybrids[id];
     drawGun(put,libs.guns[hybrid?.base||id],matrix(0,.005*Math.sin(t),fire?-.104*amp:0,0,fire?-.061*amp:0),fire?.61*amp:.144+.108*Math.sin(t),t*(fire?3:6)/11.5,hybrid?.modules);
+  }else if(id.startsWith('hive-')){
+    const h={variant:id.slice(5),nodes:[],warn:anim==='Brood'&&amp>.19,open:anim==='Brood'&&amp>.45?2:0};
+    poseNest(put,libs.kit,h,t/(h.warn?18:4.1)*3,matrix());
+    if(h.variant==='link')for(const sign of [-1,1])poseNest(put,libs.kit,{variant:'node'},t/4.1*2,matrix(sign*3.4,0,.38));
+  }else if(id==='turret'){
+    poseTurret(put,libs.kit,p,t,matrix(0,0,0,anim==='Aim'?1.71*Math.sin(t):0));
+  }else if(id==='outpost'){
+    for(const dir of [-1,1]){
+      put(libs.kit.panel,matrix(dir*3.06,0,0,0,0,0,1.29,1,1));
+      put(libs.kit.door,matrix(dir*1.78*(.5+amp),0,0,0,0,0,.89,1,1));
+    }
+  }else if(id==='copper'||id==='iron'){
+    for(const j of [-3,-1,1,3]){
+      const fall=amp*Math.sign(j)*1.36;
+      put(libs.kit[id==='copper'?'cu':'fe'],matrix(amp*.61,-amp*.572,j+fall*.81,fall,0,fall*.47));
+    }
   }else if(foes[id]){
     p.wind=attacking?attack:0;p.maxWind=1;p.recoil=attacking?.245*Math.max(0,-Math.sin(t))**2:0;
     poseMonster(put,libs,p,t,matrix(0,foes[id].fly||0,0));
@@ -136,7 +159,7 @@ async function make(id,clips){
     assert.ok(!b.isEmpty()&&Number.isFinite(b.max.y));mixer.stopAllAction();
   }
   await writeFile(dir+'/'+id+'.glb',Buffer.from(buffer));
-  return id+' — '+(uniforms[id]?.name||weapons[id]?.name||foes[id]?.name||hybrids[id]?.name||{hero:'Стрелок',soldier:'Союзник',tank:'Танк',plane:'Истребитель'}[id])+' · '+animations.map(c=>c.name).join(', ');
+  return id+' — '+(uniforms[id]?.name||weapons[id]?.name||foes[id]?.name||hybrids[id]?.name||structures[id]||{hero:'Стрелок',soldier:'Союзник',tank:'Танк',plane:'Истребитель'}[id])+' · '+animations.map(c=>c.name).join(', ');
 }
 const output=[];
 for(let id of ['hero','soldier',...Object.keys(uniforms)])output.push(await make(id,[['Idle',2.5],['Move',.76],['Attack',.47],['Jump',.81]]));
@@ -144,8 +167,14 @@ for(let id of Object.keys(foes))output.push(await make(id,[['Idle',2.52],['Move'
 for(let id of order)output.push(await make(id,[['Idle',2],['Fire',.388]]));
 output.push(await make('tank',[['Aim',4],['Attack',.561]]));
 output.push(await make('plane',[['Flight',4]]));
+output.push('\nУЛЬИ И УКРЕПЛЕНИЯ\n');
+for(const id of Object.keys(structures)){
+  const clips=id==='turret'?[['Aim',3.6],['Attack',.58]]:id==='outpost'?[['Open',1.71]]:
+    id.startsWith('hive-')?[['Idle',3.06],['Brood',1.53]]:[['Cut',1.32]];
+  output.push(await make(id,clips));
+}
 output.push('\nСОЧЕТАНИЯ\n');
 for(const id of Object.keys(hybrids))output.push(await make(id,[['Idle',2],['Fire',.388]]));
 await writeFile(dir+'/README.txt','ЭТО КОНЕЦ?\n\nФормат GLB 2.0. Ось Y направлена вверх. Единица длины — метр. Анимация на узлах модели.\n'+
 'В игре используются те же формы и позы, рассчитанные в реальном времени. Время и движение в файлах подготовлены для просмотра по циклу.\n\n'+output.join('\n')+'\n');
-console.log('Validated GLB assets:',output.length-1);
+console.log('Validated GLB assets:',output.length-2);

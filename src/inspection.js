@@ -10,6 +10,9 @@ import {TAU,randomSource} from './field.js';
 // Orthographic projection keeps the comparisons stable through a full turn.
 // Width, height, aim height, pedestal radius.
 const framing={
+  stalker:[3.62,2.46,.82,1.55],spore:[3.01,2.32,.71,1.27],vine:[3.84,3.01,1.09,1.48],
+  burrow:[3.43,2.41,.63,1.65],kite:[4.3,4.36,1.66,1.84],ram:[4.19,3.21,.94,1.82],
+  bastion:[6.53,4.87,1.31,2.91],matron:[7.21,6.72,2.31,3.09],breaker:[7.22,6.27,2.35,3.21],
   ark:[10.84,8.82,2.32,3.14],hero:[3.87,3.25,1.012,1.38],beetle:[2.98,1.99,.54,1.28],skitter:[2.38,1.64,.46,1.01],
   spitter:[3.31,2.21,.57,1.52],wing:[3.73,4.3,1.654,1.52],demon:[3.24,3.38,1.16,1.23],
   titan:[4.42,4.72,1.661,1.71],horror:[5.25,5.34,2.096,2.03],queen:[7.6,4.97,1.423,3.18],
