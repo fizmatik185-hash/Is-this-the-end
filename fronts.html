@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101c28">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Уничтожай ульи, спасай бойцов и веди отряд через джунгли, заснеженный фронт и ледник. Трёхмерный шутер для телефона и планшета.">
+<meta property="og:title" content="Это конец? · Ульи и три фронта">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:image" content="https://fizmatik185-hash.github.io/Is-this-the-end/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Стрелок с живым автоматом смотрит на заснеженный фронт.">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:description" content="Три фронта, живые ульи, задания аванпостов и семь боссов. Собери отряд и скрести 16 форм живого оружия.">
+<title>Это конец? · Ульи и три фронта</title>
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="game.webmanifest">
+<link rel="preload" as="image" href="img/stage.webp">
+<link rel="stylesheet" href="fronts.css">
+</head>
+<body>
+<canvas id="world" aria-label="Трёхмерное поле боя"></canvas>
+<canvas id="markers"></canvas>
+<div class="vignette"></div><div id="wound"></div>
+<main id="game" hidden></main>
+<section id="front"></section>
+<section id="modal" hidden></section>
+<div id="loading" role="status"><div class="loading-mark">★</div><span>ЗАГРУЗКА</span></div>
+<noscript><p style="position:fixed;inset:0;z-index:10;background:#101c28;padding:15vw">Для игры нужен JavaScript.</p></noscript>
+<script>
+window.addEventListener('error',function(e){
+  if(e.target&&e.target.tagName==='SCRIPT'){
+    var el=document.getElementById('loading');
+    el.innerHTML='<span>Не удалось загрузить игру. Проверь подключение.</span><button class="minor" onclick="location.reload()">Попробовать снова</button>';
+    el.hidden=false;
+  }
+},true);
+</script>
+<script src="fronts.js" defer></script>
+</body>
+</html>
