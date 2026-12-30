@@ -11,15 +11,18 @@ await build({entryPoints:['src/entry.js'],outfile:dir+'/game.js',bundle:true,min
 // Previous editions cached every URL even with a query string. Offer a stable
 // edition link and distinct entry assets so returning players load the
 // correct interface on the first visit, without losing their save.
+const aliases=['index.html','winter.html','squad.html','looks.html'];
 if(!debug){
   await rename(dir+'/game.js',dir+'/fronts.js');
   await rename(dir+'/game.css',dir+'/fronts.css');
   const html=(await readFile(dir+'/index.html','utf8')).replace('game.js','fronts.js')
     .replace('game.css','fronts.css');
-  await writeFile(dir+'/index.html',html);
-  await writeFile(dir+'/winter.html',html);
-  await writeFile(dir+'/squad.html',html);
-  await writeFile(dir+'/looks.html',html);
+  const redirect=html.slice(0,html.indexOf('<link rel="preload"'))+`
+<link rel="canonical" href="./fronts.html">
+<script>location.replace('./fronts.html'+location.search+location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0;url=./fronts.html"></noscript>
+</head><body><a href="./fronts.html">Открыть «Ульи и три фронта»</a></body></html>`;
+  for(const name of aliases)await writeFile(dir+'/'+name,redirect);
   await writeFile(dir+'/fronts.html',html);
 }
 let files=['./'];
@@ -40,6 +43,16 @@ self.addEventListener("install",e=>e.waitUntil(caches.open(cacheName).then(async
 })));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
   await self.clients.claim();
+  // A previous cache-first worker may have served the old game on this visit.
+  // Navigation fetches wait for activation, so do not await navigate here.
+  const old=${JSON.stringify(debug?[]:['',...aliases])}.map(path=>new URL(path,self.registration.scope).pathname);
+  for(const tab of await self.clients.matchAll({type:'window'})){
+    const url=new URL(tab.url);
+    if(old.includes(url.pathname)&&tab.visibilityState==='visible'){
+      url.pathname=new URL('fronts.html',self.registration.scope).pathname;
+      tab.navigate(url.href).catch(()=>{});
+    }
+  }
   for(const k of await caches.keys())if(k.startsWith('eto-konets-')&&k!==cacheName)await caches.delete(k);
 })()));
 self.addEventListener("message",e=>{
@@ -70,7 +83,7 @@ if(!debug&&process.argv.includes('--single')){
   const inline=s=>s.replace(/(?:img|audio|fonts)\/[\w.-]+/g,n=>data[n]||n);
   const js=(await readFile(dir+'/fronts.js','utf8')).replace(/<\/script/gi,'<\\/script');
   const inlineCSS=inline(await readFile(dir+'/fronts.css','utf8'));
-  let html=inline((await readFile(dir+'/index.html','utf8')).replace(/<link rel="preload"[^>]*>/,'').replace(/<meta property="og:image[^>]*>/g,'')).replace(/<link rel="manifest"[^>]*>/,'')
+  let html=inline((await readFile(dir+'/fronts.html','utf8')).replace(/<link rel="preload"[^>]*>/,'').replace(/<meta property="og:image[^>]*>/g,'')).replace(/<link rel="manifest"[^>]*>/,'')
     .replace('<link rel="stylesheet" href="fronts.css">',()=>'<style>'+inlineCSS+'</style>');
   function attach(source){return source.replace('<script src="fronts.js" defer></script>',()=>'<script>window.LOCAL_ASSETS='+JSON.stringify(Object.fromEntries(Object.entries(data).filter(([k])=>k.endsWith('.ogg')||k.endsWith('.webp')&&!['img/stage.webp','img/skins.webp'].includes(k))))+';<\/script><script>'+js+'<\/script>')}
   await mkdir('delivery',{recursive:true});

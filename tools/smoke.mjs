@@ -407,8 +407,10 @@ async function release(url,offline=false){
     const count=await p.evaluate(async()=>{let cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).length});
     assert.ok(count>=40);
     await p.context().setOffline(true);
-    for(const page of ['winter.html','squad.html','looks.html','fronts.html']){
-      await p.goto(baseURL+page);await p.waitForSelector('[data-action="hq/drill"]');
+    for(const page of ['','index.html','winter.html','squad.html','looks.html','fronts.html']){
+      await p.goto(baseURL+page+'?from=test#play',{waitUntil:'commit'});
+      await p.waitForURL(baseURL+'fronts.html?from=test#play');
+      await p.waitForSelector('[data-action="hq/drill"]');
     }
   }
   assert.equal(await p.evaluate(()=>typeof window.qa),'undefined');

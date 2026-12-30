@@ -57,6 +57,11 @@ try{
     assert.equal(checksum,hash(await readFile('dist/'+(path||'index.html'))),path+' differs from local release');
     console.log('Release matches',path||'/');
   }
+  for(const path of ['','index.html','looks.html','squad.html','winter.html']){
+    await clean.goto(base+path+'?from=test#play',{waitUntil:'commit'});
+    await clean.waitForURL(base+'fronts.html?from=test#play',{waitUntil:'commit',timeout:15000});
+    console.log('Redirect OK',path||'/');
+  }
   await clean.close();
   await p.context().setOffline(true);
   await p.reload();
